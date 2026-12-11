@@ -11,6 +11,8 @@ the commit log.
 
 ## Unreleased
 
+## v0.10.2 - 2026-12-11
+
 ### Changed
 
 - Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037,
