@@ -372,6 +372,10 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 	return nil
 }
 
+// writeLine writes a line to a case log. It is a variable so a test can stop
+// it part way, as a full volume does.
+var writeLine = (*os.File).Write
+
 // append adds a line to the subject's log. A line stands only when append
 // returns nil: what a failed append wrote is taken off before the next one,
 // which is refused while it cannot be. The caller holds sub.mu.
@@ -391,7 +395,7 @@ func (s *Store) append(sub *subject, line []byte) error {
 	if err != nil {
 		return fmt.Errorf("file store: append to %s: %w", path, errors.Join(err, f.Close()))
 	}
-	_, werr := f.Write(line)
+	_, werr := writeLine(f, line)
 	var serr error
 	if werr == nil && s.sync {
 		serr = f.Sync()

@@ -1,60 +1,52 @@
 // SPDX-FileCopyrightText: 2026 Latere AI
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build darwin || linux
-
-package file_test
+package file
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
-	"os/signal"
-	"runtime"
-	"syscall"
+	"path/filepath"
 	"testing"
 
-	"latere.ai/x/limen/engine/store/file"
 	"latere.ai/x/limen/engine/store/storetest"
 )
 
-// cutShort puts a case while path can grow by a few bytes only, as on a full
-// volume, and checks that the write failed with a part of its line written.
-func cutShort(t *testing.T, s *file.Store, path, id string) {
+// cutShort puts a case while a volume has room for a part of its line only,
+// and checks that the write failed with that part in the log.
+func cutShort(t *testing.T, s *Store, path string) {
 	t.Helper()
-	before, err := os.ReadFile(path)
+	full := errors.New("no space left on device")
+	defer func(w func(*os.File, []byte) (int, error)) { writeLine = w }(writeLine)
+	writeLine = func(f *os.File, b []byte) (int, error) {
+		n, err := f.Write(b[:20])
+		return n, errors.Join(err, full)
+	}
+	if err := s.Put(context.Background(), storetest.Case("o", "s", "short", 9)); !errors.Is(err, full) {
+		t.Fatalf("a write with no room: %v", err)
+	}
+	log, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signal.Ignore(syscall.SIGXFSZ)
-	defer signal.Reset(syscall.SIGXFSZ)
-	var old syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
-		t.Fatal(err)
-	}
-	// Linux holds the end of the file against the limit, and macOS the length
-	// of an appending write.
-	limit := old
-	limit.Cur = 20
-	if runtime.GOOS == "linux" {
-		limit.Cur += uint64(len(before))
-	}
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
-		t.Fatal(err)
-	}
-	put := s.Put(ctx, storetest.Case("o", "s", id, 9))
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old); err != nil {
-		t.Fatal(err)
-	}
-	if put == nil {
-		t.Fatal("a write with no room succeeded")
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.HasSuffix(after, []byte("\n")) {
+	if bytes.HasSuffix(log, []byte("\n")) {
 		t.Fatal("the write with no room left no part of its line")
 	}
+}
+
+// opened is a store in dir that holds the case "a", and the path of its log.
+func opened(t *testing.T, dir string) (*Store, string) {
+	t.Helper()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(context.Background(), storetest.Case("o", "s", "a", 0)); err != nil {
+		t.Fatal(err)
+	}
+	return s, filepath.Join(dir, "subjects", "o", "s", "cases.ndjson")
 }
 
 // A write that a full volume cut short is not stored, and takes no case
@@ -63,24 +55,23 @@ func TestShortWrite(t *testing.T) {
 	for _, later := range []string{"b", "bc"} {
 		t.Run(later, func(t *testing.T) {
 			dir := t.TempDir()
-			s := open(t, dir)
-			if err := s.Put(ctx, storetest.Case("o", "s", "a", 0)); err != nil {
-				t.Fatal(err)
-			}
-			path := logPath(t, dir, "o", "s")
-			cutShort(t, s, path, "short")
-			cutShort(t, s, path, "short")
+			s, path := opened(t, dir)
+			cutShort(t, s, path)
+			cutShort(t, s, path)
 			for i, id := range later {
-				if err := s.Put(ctx, storetest.Case("o", "s", string(id), int64(i+1))); err != nil {
+				if err := s.Put(context.Background(), storetest.Case("o", "s", string(id), int64(i+1))); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}
-			s = open(t, dir)
+			s, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
 			defer func() { _ = s.Close() }()
-			cs, err := s.Cases(ctx, "o", "s")
+			cs, err := s.Cases(context.Background(), "o", "s")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,27 +91,27 @@ func TestShortWriteStays(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to a read-only file")
 	}
-	dir := t.TempDir()
-	s := open(t, dir)
+	s, path := opened(t, t.TempDir())
 	defer func() { _ = s.Close() }()
-	if err := s.Put(ctx, storetest.Case("o", "s", "a", 0)); err != nil {
-		t.Fatal(err)
-	}
-	path := logPath(t, dir, "o", "s")
-	cutShort(t, s, path, "short")
+	cutShort(t, s, path)
 	if err := os.Chmod(path, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Put(ctx, storetest.Case("o", "s", "b", 1)); err == nil {
+	b := storetest.Case("o", "s", "b", 1)
+	if err := s.Put(context.Background(), b); err == nil {
 		t.Error("a write after a part of a line succeeded")
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Put(ctx, storetest.Case("o", "s", "b", 1)); err != nil {
+	if err := s.Put(context.Background(), b); err != nil {
 		t.Fatal(err)
 	}
-	if n := lines(t, path); n != 2 {
+	log, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(log, []byte("\n")); n != 2 {
 		t.Errorf("the log holds %d lines for 2 cases", n)
 	}
 }
