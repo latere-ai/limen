@@ -6,7 +6,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	neturl "net/url"
@@ -36,6 +35,10 @@ type access struct {
 	describe string
 }
 
+// configErr is an error that limend prints as it is and that the operator
+// corrects, so its text is full sentences.
+func configErr(format string, a ...any) error { return fmt.Errorf(format, a...) }
+
 // readAccess builds the access the environment configures. client reads
 // the issuers' key sets and asks the authorization endpoint.
 func readAccess(getenv func(string) string, client *http.Client) (access, error) {
@@ -43,24 +46,24 @@ func readAccess(getenv func(string) string, client *http.Client) (access, error)
 	issuers := list(getenv("LIMEN_OIDC_ISSUERS"))
 	switch {
 	case token != "" && len(issuers) > 0:
-		return access{}, errors.New("set LIMEN_TOKEN or LIMEN_OIDC_ISSUERS, not both. LIMEN_TOKEN is for one person, LIMEN_OIDC_ISSUERS for a hosted server.")
+		return access{}, configErr("set LIMEN_TOKEN or LIMEN_OIDC_ISSUERS, not both. LIMEN_TOKEN is for one person, LIMEN_OIDC_ISSUERS for a hosted server.")
 	case token != "":
 		for _, k := range []string{"LIMEN_OIDC_AUDIENCE", "LIMEN_ADMINS", "LIMEN_AUTHORIZER_URL"} {
 			if strings.TrimSpace(getenv(k)) != "" {
-				return access{}, fmt.Errorf("%s applies only with LIMEN_OIDC_ISSUERS. Remove it, or use LIMEN_OIDC_ISSUERS in place of LIMEN_TOKEN.", k)
+				return access{}, configErr("%s applies only with LIMEN_OIDC_ISSUERS. Remove it, or use LIMEN_OIDC_ISSUERS in place of LIMEN_TOKEN.", k)
 			}
 		}
 		subject := cmp.Or(strings.TrimSpace(getenv("LIMEN_SUBJECT")), "local")
 		return access{options: server.Local(token, subject), describe: "one bearer token, for " + subject}, nil
 	case len(issuers) == 0:
-		return access{}, errors.New("set LIMEN_TOKEN to a secret, then start limend again. Decision points send this secret as their bearer token. For a hosted server, set LIMEN_OIDC_ISSUERS and LIMEN_OIDC_AUDIENCE.")
+		return access{}, configErr("set LIMEN_TOKEN to a secret, then start limend again. Decision points send this secret as their bearer token. For a hosted server, set LIMEN_OIDC_ISSUERS and LIMEN_OIDC_AUDIENCE.")
 	}
 	if strings.TrimSpace(getenv("LIMEN_SUBJECT")) != "" {
-		return access{}, errors.New("LIMEN_SUBJECT applies only with LIMEN_TOKEN. A hosted server takes each caller's subject from its token.")
+		return access{}, configErr("LIMEN_SUBJECT applies only with LIMEN_TOKEN. A hosted server takes each caller's subject from its token.")
 	}
 	audiences := list(getenv("LIMEN_OIDC_AUDIENCE"))
 	if len(audiences) == 0 {
-		return access{}, errors.New("set LIMEN_OIDC_AUDIENCE to the audiences that a token for this server carries, for example limen.")
+		return access{}, configErr("set LIMEN_OIDC_AUDIENCE to the audiences that a token for this server carries, for example limen.")
 	}
 	for i, iss := range issuers {
 		issuers[i] = strings.TrimRight(iss, "/")
@@ -92,10 +95,10 @@ func readAccess(getenv func(string) string, client *http.Client) (access, error)
 		return a, nil
 	}
 	if len(admins) > 0 {
-		return access{}, errors.New("LIMEN_ADMINS applies only without LIMEN_AUTHORIZER_URL. The authorization endpoint decides who is an admin.")
+		return access{}, configErr("LIMEN_ADMINS applies only without LIMEN_AUTHORIZER_URL. The authorization endpoint decides who is an admin.")
 	}
 	if u, err := neturl.Parse(url); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return access{}, errors.New("LIMEN_AUTHORIZER_URL is not an http or https URL.")
+		return access{}, configErr("LIMEN_AUTHORIZER_URL is not an http or https URL.")
 	}
 	bearer, err := authorizerToken(getenv)
 	if err != nil {
@@ -103,7 +106,7 @@ func readAccess(getenv func(string) string, client *http.Client) (access, error)
 	}
 	az, err := authz.NewClient(authz.Options{URL: url, Token: bearer, HTTP: client, Vocabulary: authorizer.Vocabulary()})
 	if err != nil {
-		return access{}, fmt.Errorf("LIMEN_AUTHORIZER_URL: %v", err)
+		return access{}, configErr("LIMEN_AUTHORIZER_URL: %v", err)
 	}
 	a.options.Authorizer = az
 	a.describe = fmt.Sprintf("tokens from %s, with the authorization endpoint %s", strings.Join(issuers, ", "), redact.URL(url))
@@ -117,18 +120,18 @@ func authorizerToken(getenv func(string) string) (string, error) {
 	path := strings.TrimSpace(getenv("LIMEN_AUTHORIZER_TOKEN_FILE"))
 	switch {
 	case token != "" && path != "":
-		return "", errors.New("set LIMEN_AUTHORIZER_TOKEN or LIMEN_AUTHORIZER_TOKEN_FILE, not both.")
+		return "", configErr("set LIMEN_AUTHORIZER_TOKEN or LIMEN_AUTHORIZER_TOKEN_FILE, not both.")
 	case token != "":
 		return token, nil
 	case path == "":
-		return "", errors.New("set LIMEN_AUTHORIZER_TOKEN or LIMEN_AUTHORIZER_TOKEN_FILE to the bearer of the authorization endpoint.")
+		return "", configErr("set LIMEN_AUTHORIZER_TOKEN or LIMEN_AUTHORIZER_TOKEN_FILE to the bearer of the authorization endpoint.")
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("cannot read LIMEN_AUTHORIZER_TOKEN_FILE: %v", err)
+		return "", configErr("cannot read LIMEN_AUTHORIZER_TOKEN_FILE: %v", err)
 	}
 	if token = strings.TrimSpace(string(b)); token == "" {
-		return "", errors.New("the file in LIMEN_AUTHORIZER_TOKEN_FILE is empty.")
+		return "", configErr("the file in LIMEN_AUTHORIZER_TOKEN_FILE is empty.")
 	}
 	return token, nil
 }
