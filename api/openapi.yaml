@@ -1415,7 +1415,7 @@ components:
       required: [false_allow, false_block, ask]
     Certify:
       type: object
-      description: The claim a reliability report tests, a false-allow rate below alpha at confidence 1 - delta.
+      description: The claim a reliability report tests, a false-allow rate below alpha at confidence 1 - delta. A claim that needs more than 1000000000 clean audits is invalid_profile.
       properties:
         alpha:
           type: number

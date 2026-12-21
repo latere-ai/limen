@@ -32,6 +32,10 @@ the commit log.
   its log.
 - **A replay with `keep` counts each new person one time.** Before, it counted
   each record, so a long history of one person got `quota_exceeded`.
+- **A certificate holds only after the audits that its claim needs, on every
+  platform.** Limen refuses a cost profile whose claim needs more than
+  1,000,000,000 clean audits with `invalid_profile`. If a saved profile has
+  such a claim, the profile still applies, and its certificate does not hold.
 - **You can send a replay with `keep` again after it stopped.** Limen adds
   the records that are missing and does not add a record two times. Before,
   the second replay got `already_decided`. If the ledger has a different

@@ -206,7 +206,7 @@ func (p Profile) Validate() error {
 	}
 	if p.Certify != (Certify{}) {
 		if _, err := CertificationSize(p.Certify.Alpha, p.Certify.Delta); err != nil {
-			q.add("certify", "needs 0 < alpha <= 1 and 0 < delta < 1")
+			q.add("certify", "needs 0 < alpha <= 1, 0 < delta < 1 and at most "+strconv.Itoa(maxCertificationSize)+" reviews")
 		}
 	}
 	if p.Consent.MinWeight < 0 {
@@ -291,15 +291,25 @@ func certifyOr(c Certify) Certify {
 	return c
 }
 
+// maxCertificationSize is the most reviews a claim may need: more than any
+// source collects, and a number that every platform's int holds.
+const maxCertificationSize = 1_000_000_000
+
 // CertificationSize is the number of consecutive clean reviews that
 // certify a false-allow rate below alpha at confidence 1 - delta: if the
 // rate were at least alpha, n independent reviews would all be clean with
 // probability at most (1-alpha)^n <= exp(-alpha n), which is at most delta
 // once n >= ln(1/delta)/alpha. For alpha = 0.01 and delta = 0.05 it is 300.
+// A claim that needs more than 1000000000 fails, as one out of range does.
 func CertificationSize(alpha, delta float64) (int, error) {
 	if !(alpha > 0 && alpha <= 1 && delta > 0 && delta < 1) {
 		return 0, &Error{Code: CodeInvalidProfile, Fields: []string{"certify"},
 			Detail: "alpha " + strconv.FormatFloat(alpha, 'g', -1, 64) + ", delta " + strconv.FormatFloat(delta, 'g', -1, 64) + ": need 0 < alpha <= 1 and 0 < delta < 1"}
 	}
-	return int(math.Ceil(math.Log(1/delta) / alpha)), nil
+	n := math.Ceil(math.Log(1/delta) / alpha)
+	if n > maxCertificationSize {
+		return 0, &Error{Code: CodeInvalidProfile, Fields: []string{"certify"},
+			Detail: "alpha " + strconv.FormatFloat(alpha, 'g', -1, 64) + ", delta " + strconv.FormatFloat(delta, 'g', -1, 64) + ": need at most " + strconv.Itoa(maxCertificationSize) + " reviews"}
+	}
+	return int(n), nil
 }

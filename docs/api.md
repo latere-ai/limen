@@ -434,7 +434,7 @@ you send for `thresholds` or `default`.
 | `costs.false_block` | The cost of a false block: the action does not run and the person would approve it. It must be more than two times `costs.ask`. |
 | `costs.ask` | The cost of one `ask`. It must be more than 0. |
 | `audit_rate` | The audit rate, from 0 to 1. |
-| `certify` | Optional: `alpha` in (0, 1] and `delta` in (0, 1). Without `certify`, the claim is a false allow rate below 1% with 95% confidence. This claim needs 300 clean audits. |
+| `certify` | Optional: `alpha` in (0, 1] and `delta` in (0, 1), for a claim that needs 1,000,000,000 clean audits or less. Without `certify`, the claim is a false allow rate below 1% with 95% confidence. This claim needs 300 clean audits. |
 | `consent` | Optional: `min_weight` and `min_sessions` of the [cover rule](theory.md#the-cover-rule) for the actions in the scope. Each is 0 or more. A value can only make the setting of the server greater: the setting that applies is the greater of the two. 0, or no value, is the setting of the server. The meet of the cost profile of a person and of the organization takes the greater value of each. |
 
 A `DELETE` removes the cost profile that is saved for exactly the scope

@@ -126,7 +126,7 @@ func TestCertificationSize(t *testing.T) {
 	for _, c := range []struct {
 		alpha, delta float64
 		want         int
-	}{{0.01, 0.05, 300}, {0.25, 0.05, 12}, {1, 0.5, 1}} {
+	}{{0.01, 0.05, 300}, {0.25, 0.05, 12}, {1, 0.5, 1}, {3e-9, 0.05, 998577425}} {
 		n, err := CertificationSize(c.alpha, c.delta)
 		if err != nil || n != c.want {
 			t.Errorf("CertificationSize(%v, %v) = %d, %v; want %d", c.alpha, c.delta, n, err, c.want)
@@ -135,7 +135,7 @@ func TestCertificationSize(t *testing.T) {
 			t.Errorf("(1-%v)^%d = %v > delta %v", c.alpha, n, p, c.delta)
 		}
 	}
-	for _, bad := range [][2]float64{{0, 0.05}, {1.5, 0.05}, {0.01, 0}, {0.01, 1}, {math.NaN(), 0.05}} {
+	for _, bad := range [][2]float64{{0, 0.05}, {1.5, 0.05}, {0.01, 0}, {0.01, 1}, {math.NaN(), 0.05}, {1e-20, 0.05}, {5e-324, 0.05}} {
 		if _, err := CertificationSize(bad[0], bad[1]); CodeOf(err) != CodeInvalidProfile {
 			t.Errorf("CertificationSize(%v, %v): code %q", bad[0], bad[1], CodeOf(err))
 		}

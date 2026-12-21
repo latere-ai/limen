@@ -77,7 +77,8 @@ with `invalid_profile`.
 10, 4 and 1 (allow above 0.90, block below 0.25), an audit rate of 0.05,
 and `DefaultCertify`, a false-allow rate below 1% at 95% confidence.
 `CertificationSize(alpha, delta)` is `ceil(ln(1/delta)/alpha)`, 300 for
-the default claim (paper, Proposition 5(b)).
+the default claim (paper, Proposition 5(b)). A claim that needs more than
+1000000000 reviews is out of range.
 
 Scope precedence for an action, most specific first: the org with the
 action's kind and its agent (`actor.id` when `actor.kind` is `agent`);

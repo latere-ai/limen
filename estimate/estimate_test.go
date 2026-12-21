@@ -203,9 +203,11 @@ func TestCertificate(t *testing.T) {
 	if c.Alpha != 0.01 || c.Needed != 300 || c.Holds {
 		t.Errorf("default: %+v", c)
 	}
-	c = Certificate(rows, limen.Certify{Alpha: 2, Delta: 0.05})
-	if c.Holds || c.Needed != 0 || c.Clean != 12 {
-		t.Errorf("invalid: %+v", c)
+	for _, invalid := range []limen.Certify{{Alpha: 2, Delta: 0.05}, {Alpha: 1e-20, Delta: 0.05}} {
+		c = Certificate(rows, invalid)
+		if c.Holds || c.Needed != 0 || c.Clean != 12 {
+			t.Errorf("invalid: %+v", c)
+		}
 	}
 }
 
