@@ -86,12 +86,15 @@ string, or an array of strings joined by spaces) or `cmd`. It splits the
 command into segments on `&&`, `||`, `;`, `|` and newlines, and reads
 the command of a process substitution and each command that `find` or
 `fd` runs as a segment of its own; a redirection is read with or without
-a space before it; in each segment it skips leading `NAME=value`
-assignments and the wrappers `sudo`, `env`, `time`, `nohup` and
-`command`, and takes the program's base name and its first argument. It
-is a static, worst-case reading before execution, not a parser: a chain
-is as dangerous as its most dangerous segment, and an unrecognized
-program contributes its name token and no class. Its rules seed from the
+a space before it; in each segment it skips leading shell keywords
+(`if`, `then`, `elif`, `else`, `fi`, `while`, `until`, `do`, `done`,
+`!`, a brace or a parenthesis), `NAME=value` assignments and the
+wrappers `sudo`, `env`, `time`, `nohup` and `command`, and takes the
+program's base name and its first argument. It is a static, worst-case
+reading before execution, not a parser: a chain, a loop, a condition or
+a group is as dangerous as its most dangerous segment, the words that a
+`for` loop goes over run nothing, and an unrecognized program
+contributes its name token and no class. Its rules seed from the
 research's `bashmap` heuristics.
 
 | Class | Programs (and subcommands) |

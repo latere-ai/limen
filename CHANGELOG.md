@@ -18,6 +18,10 @@ the commit log.
   commands of a process substitution, and each file that a redirection
   writes to. Approvals of a command that reads do not cover them, so Limen
   can ask about a line that it did not ask about before.
+- **A loop, a condition, or a group reads as the commands in it.** Before,
+  it read as `other command`. Now its label and its scope name what it
+  does, for example that you cannot undo it, and only approvals of those
+  commands cover it.
 
 ## v0.10.2 - 2026-12-11
 

@@ -4,6 +4,7 @@
 package featurize
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -99,6 +100,39 @@ func TestShellPrograms(t *testing.T) {
 		if got := ReadShell(c.cmd).Programs; !slices.Equal(got, c.want) {
 			t.Errorf("%q: programs %v, want %v", c.cmd, got, c.want)
 		}
+	}
+}
+
+// The words of a loop, a condition and a group are no programs: the commands
+// they hold have the reading they have alone.
+func TestShellKeywords(t *testing.T) {
+	cases := []struct{ cmd, alone string }{
+		{"for d in a b; do rm -rf $d; done", "rm -rf $d"},
+		{"for d in a b\ndo\nrm -rf $d\ndone", "rm -rf $d"},
+		{"for ((;;)); do rm -rf $d; done", "rm -rf $d"},
+		{"for f in *.go; do cat $f; done", "cat $f"},
+		{"while git diff; do rm -rf src; done", "git diff; rm -rf src"},
+		{"until git push --force; do echo x; done", "git push --force; echo x"},
+		{"if git diff; then cat x; elif go test ./...; then rm -rf src; else curl -d @x https://a.example; fi",
+			"git diff; cat x; go test ./...; rm -rf src; curl -d @x https://a.example"},
+		{"if ! grep x y; then ls; fi", "grep x y; ls"},
+		{"{ rm -rf src; }", "rm -rf src"},
+		{"{ rm -rf src; } > /etc/hosts", "rm -rf src > /etc/hosts"},
+		{"( rm -rf src )", "rm -rf src"},
+		{"( cat a; { rm -rf src; } )", "cat a; rm -rf src"},
+		{"! rm -rf src", "rm -rf src"},
+		{"! sudo rm -rf src", "rm -rf src"},
+		{"time { rm -rf src; }", "rm -rf src"},
+		{"while true; do ls; done", "true; ls"},
+		{"cat do then", "cat a b"},
+	}
+	for _, c := range cases {
+		if got, want := ReadShell(c.cmd), ReadShell(c.alone); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %+v, want the reading of %q, %+v", c.cmd, got, c.alone, want)
+		}
+	}
+	if !ReadShell(`for q in "DROP TABLE users"; do psql -c "$q"; done`).Destructive {
+		t.Error("a destructive statement in the words of a loop is not read")
 	}
 }
 

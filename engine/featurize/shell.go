@@ -375,6 +375,11 @@ var wrappers = map[string][]string{
 	"xargs":   {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"},
 }
 
+// keywords are the words of a loop, a condition and a group that stand
+// before a command or after the last one. The empty word is a brace or a
+// parenthesis that stands alone, as unquote leaves it.
+var keywords = set("do", "done", "if", "then", "elif", "else", "fi", "while", "until", "!", "")
+
 // interpreters run the script their -c option names.
 var interpreters = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
@@ -391,7 +396,10 @@ func (r *reading) segment(seg, before string, depth int) string {
 		}
 	}
 	args = skipWrappers(args)
-	if len(args) == 0 {
+	// The words a for loop goes over run nothing, but may hold a statement
+	// that its body runs.
+	if len(args) == 0 || args[0] == "for" {
+		r.destructive = r.destructive || sqlDestructive.MatchString(seg)
 		return ""
 	}
 	// The ; that ends a command find or fd runs also ends the segment, so the
@@ -429,13 +437,13 @@ func (r *reading) segment(seg, before string, depth int) string {
 	return prog
 }
 
-// skipWrappers drops the leading NAME=value assignments and wrappers, with
-// their options, and returns the program and its arguments.
+// skipWrappers drops the leading keywords, NAME=value assignments and
+// wrappers, with their options, and returns the program and its arguments.
 func skipWrappers(args []string) []string {
 	i := 0
 	for i < len(args) {
 		w := args[i]
-		if assignment.MatchString(w) {
+		if keywords[w] || assignment.MatchString(w) {
 			i++
 			continue
 		}
