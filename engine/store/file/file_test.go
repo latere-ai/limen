@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -333,6 +334,57 @@ func TestCompaction(t *testing.T) {
 	cs, err := s.Cases(ctx, "o", "s")
 	if err != nil || len(cs) != 2 || cs[0].Action.ActionID != "a" || cs[0].Digest != "v199" {
 		t.Fatalf("after compaction: %+v, %v", cs, err)
+	}
+}
+
+// A write whose line is in the log succeeds although the log cannot be
+// rewritten shorter. The store logs the failure, waits for more lines before
+// it tries again, and rewrites the log once it can.
+func TestCompactionFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only directory")
+	}
+	var log bytes.Buffer
+	dir := t.TempDir()
+	s, err := file.OpenWith(dir, file.Options{NoSync: true, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	c := storetest.Case("o", "s", "a", 0)
+	put := func(n int) {
+		t.Helper()
+		for i := range n {
+			c.Digest = fmt.Sprintf("v%d", i)
+			if err := s.Put(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			got, ok, err := s.Case(ctx, c.Action.Key)
+			if err != nil || !ok || got.Digest != c.Digest {
+				t.Fatalf("after a write the store holds %q, %v, %v", got.Digest, ok, err)
+			}
+		}
+	}
+	put(1)
+	path := logPath(t, dir, "o", "s")
+	// The log takes lines, and its directory takes no new file.
+	if err := os.Chmod(filepath.Dir(path), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(path), 0o700) })
+	put(99)
+	if n := strings.Count(log.String(), "level=ERROR"); n != 1 {
+		t.Errorf("the store logged %d failures in 100 writes:\n%s", n, log.String())
+	}
+	if n := lines(t, path); n != 100 {
+		t.Errorf("the log holds %d lines after 100 writes", n)
+	}
+	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(100)
+	if n := lines(t, path); n > 2+64 {
+		t.Errorf("the log holds %d lines for one case", n)
 	}
 }
 

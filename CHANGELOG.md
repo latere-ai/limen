@@ -27,6 +27,9 @@ the commit log.
 - **A full disk does not damage the ledger.** When `limend` cannot write a
   case, it refuses the request, and the cases that it stores later stay
   complete and readable after a restart.
+- **A request does not fail when only the cleanup of a case log fails.** The
+  case is stored, so `limend` accepts the request and writes the failure in
+  its log.
 
 ## v0.10.2 - 2026-12-11
 

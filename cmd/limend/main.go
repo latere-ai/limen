@@ -203,7 +203,8 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		errOut.Println("limend: there is no directory for the ledger. Set LIMEN_DATA_DIR.")
 		return exitConfig
 	}
-	st, err := file.Open(dir)
+	logger := slog.New(slog.NewTextHandler(errOut, nil))
+	st, err := file.OpenWith(dir, file.Options{Logger: logger})
 	if err != nil {
 		errOut.Printf("limend: cannot open the ledger in %s: %v\n", dir, err)
 		return exitFail
@@ -238,7 +239,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	// Close stops the fitters and cannot fail.
 	defer func() { _ = eng.Close() }()
 	o := acc.options
-	o.Logger = slog.New(slog.NewTextHandler(errOut, nil))
+	o.Logger = logger
 	o.BasePath = base
 	o.TrustedProxies = trusted
 	o.Version, o.Commit, o.BuildTime = version.Version, version.Commit, version.Date

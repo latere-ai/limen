@@ -72,6 +72,9 @@ no line for each request.
   endpoint does not answer, the line also gives the cause, with the
   address of the endpoint without its user information and its query.
   The response to the caller gives only the request ID.
+- When it cannot make the log of a person shorter, for example because the
+  disk is full, it writes one line with the text of the error. This text
+  contains a path in the ledger directory.
 - It writes no input of an action, no body, and no query.
 
 ## For the author of a decision point

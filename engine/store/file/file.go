@@ -29,7 +29,8 @@
 // losing cases silently. An append that fails, as on a full volume, may
 // leave the same part of a line; the next append takes it off first. When
 // a log holds more than twice as many lines as live cases, plus 64, it is
-// rewritten with one line per case, atomically.
+// rewritten with one line per case, atomically. When that fails, the log
+// stays as it is, and the store tries again after 64 more lines.
 //
 // The counter of [store.Store.NextT] lives in memory and resumes after a
 // reopen at one past the largest ordinal the log holds, so an ordinal a
@@ -56,6 +57,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -93,12 +95,16 @@ type Options struct {
 	// Writes stay atomic per line and per file, but a crash may lose the most
 	// recent ones. It suits tests and a replay that keeps nothing.
 	NoSync bool
+	// Logger receives a log that cannot be rewritten shorter, which no
+	// caller learns, because the write itself stands; nil logs nothing.
+	Logger *slog.Logger
 }
 
 // Store is a [store.Store] in a directory.
 type Store struct {
 	dir  string
 	sync bool
+	log  *slog.Logger
 	lock *os.File
 
 	mu       sync.Mutex
@@ -119,6 +125,7 @@ type subject struct {
 	keys   []string          // action ids in the order first stored
 	latest map[string][]byte // action id -> the case's JSON
 	lines  int               // lines in the log
+	held   int               // lines up to which the log is not rewritten again, after a failed rewrite
 	next   int64             // the next ordinal NextT hands out
 	exists bool              // the directory exists on disk
 	torn   bool              // a failed append may have left a part of its line
@@ -138,9 +145,13 @@ func OpenWith(dir string, o Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Logger == nil {
+		o.Logger = slog.New(slog.DiscardHandler)
+	}
 	return &Store{
 		dir:      dir,
 		sync:     !o.NoSync,
+		log:      o.Logger,
 		lock:     l,
 		subjects: map[subjectKey]*subject{},
 		profiles: map[string]map[limen.Scope]limen.Profile{},
@@ -232,7 +243,7 @@ func (sub *subject) load() error {
 		return nil
 	}
 	// A load that failed left what it read before the damaged line.
-	sub.keys, sub.latest, sub.lines, sub.next, sub.torn = nil, map[string][]byte{}, 0, 0, false
+	sub.keys, sub.latest, sub.lines, sub.held, sub.next, sub.torn = nil, map[string][]byte{}, 0, 0, 0, false
 	path := filepath.Join(sub.dir, "cases.ndjson")
 	data, err := os.ReadFile(path)
 	switch {
@@ -351,8 +362,12 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 	sub.latest[k.ActionID] = b
 	sub.next = max(sub.next, c.T+1)
 	sub.lines++
-	if sub.lines > 2*len(sub.latest)+compactSlack {
-		return s.compact(sub)
+	if sub.lines > max(2*len(sub.latest)+compactSlack, sub.held) {
+		// The case is stored whether or not the log gets shorter.
+		if err := s.compact(sub); err != nil {
+			sub.held = sub.lines + compactSlack
+			s.log.Error("limen cannot rewrite a case log", "detail", err.Error())
+		}
 	}
 	return nil
 }
@@ -400,7 +415,7 @@ func (s *Store) compact(sub *subject) error {
 	if err := s.write(filepath.Join(sub.dir, "cases.ndjson"), buf.Bytes()); err != nil {
 		return fmt.Errorf("file store: compact %s: %w", sub.dir, err)
 	}
-	sub.lines = len(sub.keys)
+	sub.lines, sub.held = len(sub.keys), 0
 	return nil
 }
 
@@ -832,6 +847,6 @@ func (s *Store) Forget(ctx context.Context, org, name string) error {
 	// Reset field by field: sub.mu is held and must survive.
 	sub.loaded, sub.exists = false, false
 	sub.keys, sub.latest = nil, nil
-	sub.lines, sub.next, sub.torn = 0, 0, false
+	sub.lines, sub.held, sub.next, sub.torn = 0, 0, 0, false
 	return nil
 }
