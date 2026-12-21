@@ -6,7 +6,7 @@ depends_on: [001-architecture.md, 002-contract.md]
 affects: [estimate/, stub/, engine/, reliability.go, answer.go, replay.go, cmd/limen/]
 effort: medium
 created: 2026-10-02
-updated: 2026-11-03
+updated: 2026-12-21
 author: changkun
 ---
 

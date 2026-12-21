@@ -6,7 +6,7 @@ depends_on: [001-architecture.md, 002-contract.md, 008-ledger-and-estimation.md]
 affects: [engine/, engine/kernel/, engine/gp/, engine/featurize/, engine/store/]
 effort: large
 created: 2026-09-28
-updated: 2026-11-03
+updated: 2026-12-21
 author: changkun
 ---
 

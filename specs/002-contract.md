@@ -6,7 +6,7 @@ depends_on: [001-architecture.md]
 affects: [doc.go, action.go, prediction.go, decision.go, answer.go, profile.go, reliability.go, replay.go, service.go, errors.go, explanation.go, report.go]
 effort: small
 created: 2026-09-28
-updated: 2026-11-03
+updated: 2026-12-21
 author: changkun
 ---
 
