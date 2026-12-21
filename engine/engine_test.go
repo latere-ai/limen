@@ -306,9 +306,6 @@ func TestReplayLearnsInOrder(t *testing.T) {
 	if p.Verdict != limen.Allow {
 		t.Errorf("a kept replay did not teach the live model: %+v", p)
 	}
-	if _, err := e.Replay(ctx, recs(rs[:1]), limen.ReplayOptions{Keep: true}); limen.CodeOf(err) != limen.CodeAlreadyDecided {
-		t.Errorf("replaying a kept record again: %v", err)
-	}
 }
 
 func TestReplayErrors(t *testing.T) {

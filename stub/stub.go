@@ -133,6 +133,11 @@ func conflict(k limen.Key) error {
 		Detail: fmt.Sprintf("action %s for %s in %s was recorded with a different action", k.ActionID, k.Subject, k.Org)}
 }
 
+func alreadyDecided(k limen.Key, v limen.Verdict) error {
+	return &limen.Error{Code: limen.CodeAlreadyDecided, Fields: []string{"action_id"},
+		Detail: fmt.Sprintf("action %s for %s in %s is already decided %s", k.ActionID, k.Subject, k.Org, v)}
+}
+
 // Predict implements [limen.Predictor].
 func (s *Service) Predict(ctx context.Context, a limen.Action) (limen.Prediction, error) {
 	if err := ctx.Err(); err != nil {
@@ -211,8 +216,7 @@ func (s *Service) recordLocked(d limen.Decision, at time.Time) error {
 	e := s.cases[d.Key]
 	switch {
 	case e != nil && e.decision != nil:
-		return &limen.Error{Code: limen.CodeAlreadyDecided, Fields: []string{"action_id"},
-			Detail: fmt.Sprintf("action %s for %s in %s is already decided %s", d.ActionID, d.Subject, d.Org, e.decision.Verdict)}
+		return alreadyDecided(d.Key, e.decision.Verdict)
 	case e == nil && d.Action == nil:
 		return &limen.Error{Code: limen.CodeInvalidDecision, Fields: []string{"action"},
 			Detail: "action is required when Limen holds no prediction for the action"}
@@ -448,7 +452,8 @@ func (s *Service) PutProfile(ctx context.Context, p limen.Profile) (limen.Profil
 }
 
 // Replay implements [limen.Admin]. Without Keep it replays into a scratch
-// stub that shares this one's predictor and profiles, and keeps nothing.
+// stub that shares this one's predictor and profiles, and keeps nothing;
+// with Keep it adds what this one does not hold yet.
 func (s *Service) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecord, error], o limen.ReplayOptions) (limen.ReplayReport, error) {
 	if err := ctx.Err(); err != nil {
 		return limen.ReplayReport{}, err
@@ -489,26 +494,32 @@ func (s *Service) Replay(ctx context.Context, records iter.Seq2[limen.ReplayReco
 	var rows []estimate.Row
 	target.mu.Lock()
 	defer target.mu.Unlock()
+	if err := target.checkHeldLocked(recs); err != nil {
+		return limen.ReplayReport{}, err
+	}
 	for _, r := range recs {
+		held := target.cases[r.Action.Key]
+		decided := held != nil && held.decision != nil
+		answered := decided && len(held.answers) > 0
 		pr, err := target.predictLocked(r.Action, r.At)
 		if err != nil {
 			return limen.ReplayReport{}, err
 		}
-		if err := target.recordLocked(limen.Decision{Key: r.Action.Key, Verdict: r.Verdict,
-			ReviewProbability: r.ReviewProbability, Source: r.Source}, r.At); err != nil {
-			return limen.ReplayReport{}, err
+		if !decided {
+			if err := target.recordLocked(limen.Decision{Key: r.Action.Key, Verdict: r.Verdict,
+				ReviewProbability: r.ReviewProbability, Source: r.Source}, r.At); err != nil {
+				return limen.ReplayReport{}, err
+			}
 		}
 		report.Records++
 		report.Would[pr.Verdict]++
 		row := estimate.Row{Verdict: pr.Verdict, Review: r.ReviewProbability, Shown: r.Verdict.Shown()}
 		if r.Approve != nil {
 			report.Answered++
-			at := r.AnsweredAt
-			if at.IsZero() {
-				at = r.At
-			}
-			if err := target.answerLocked(limen.Answer{Key: r.Action.Key, Approve: *r.Approve, HowAnswered: r.HowAnswered}, at); err != nil {
-				return limen.ReplayReport{}, err
+			if !answered {
+				if err := target.answerLocked(limen.Answer{Key: r.Action.Key, Approve: *r.Approve, HowAnswered: r.HowAnswered}, keep.AnsweredAt(r)); err != nil {
+					return limen.ReplayReport{}, err
+				}
 			}
 			row.Reviewed, row.Approve = row.Shown, *r.Approve
 			switch {
@@ -522,6 +533,39 @@ func (s *Service) Replay(ctx context.Context, records iter.Seq2[limen.ReplayReco
 	}
 	report.FalseAllow = estimate.Rate(rows, estimate.FalseAllow)
 	return report, nil
+}
+
+// checkHeldLocked fails when two records name one action, or when the stub
+// holds a record otherwise, so a replay it refuses keeps nothing.
+func (s *Service) checkHeldLocked(recs []limen.ReplayRecord) error {
+	type first struct {
+		digest  string
+		verdict limen.Verdict
+	}
+	seen := make(map[limen.Key]first, len(recs))
+	for _, r := range recs {
+		k := r.Action.Key
+		dg, err := keep.Digest(r.Action)
+		if err != nil {
+			return err
+		}
+		if f, ok := seen[k]; ok {
+			if f.digest != dg {
+				return conflict(k)
+			}
+			return alreadyDecided(k, f.verdict)
+		}
+		seen[k] = first{dg, r.Verdict}
+		e := s.cases[k]
+		switch {
+		case e == nil:
+		case e.digest != dg:
+			return conflict(k)
+		case e.decision != nil && !keep.Agrees(r, *e.decision, e.decidedAt, e.answers):
+			return alreadyDecided(k, e.decision.Verdict)
+		}
+	}
+	return nil
 }
 
 // Forget implements [limen.Admin].

@@ -230,3 +230,138 @@ func TestEngineAndStubCoverAlike(t *testing.T) {
 		}
 	}
 }
+
+// A kept replay that runs again adds what the ledger does not hold yet and
+// nothing twice, in the engine and in the stub. A record that the ledger
+// holds otherwise is refused before any record is kept (spec 003).
+func TestKeptReplayRunsAgain(t *testing.T) {
+	start := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	history := func() []limen.ReplayRecord {
+		var rs []limen.ReplayRecord
+		for i := range 6 {
+			at := start.Add(time.Duration(i) * time.Minute)
+			r := limen.ReplayRecord{At: at, Action: bash(fmt.Sprintf("s-%d", i%2), fmt.Sprintf("r-%d", i), "ls"),
+				Verdict: limen.Ask, ReviewProbability: 1, Source: "manual"}
+			if i != 4 {
+				r.Approve, r.AnsweredAt, r.HowAnswered = new(i%3 != 0), at.Add(5*time.Second), limen.HowAnswered{DetailsOpened: new(true), Surface: "nowhere"}
+			}
+			rs = append(rs, r)
+		}
+		return rs
+	}
+	var now time.Time
+	clock := func() time.Time { return now }
+	for name, open := range map[string]func() limen.Service{
+		"engine": func() limen.Service {
+			e := engine.New(engine.Options{Inline: 1, Clock: clock})
+			t.Cleanup(func() { _ = e.Close() })
+			return e
+		},
+		"stub": func() limen.Service { return stub.New(stub.Options{Clock: clock}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := open()
+			cases := func() []limen.Case {
+				t.Helper()
+				var out []limen.Case
+				for _, sub := range []string{"s-0", "s-1"} {
+					page, err := svc.Cases(ctx, limen.CaseQuery{Org: "o", Subject: sub})
+					if err != nil {
+						t.Fatal(err)
+					}
+					out = append(out, page.Entries...)
+				}
+				return out
+			}
+			// What a replay that stopped part way leaves: some records, and
+			// one decision without its answer.
+			rs := history()
+			if _, err := svc.Replay(ctx, recs(rs[:2]), limen.ReplayOptions{Keep: true}); err != nil {
+				t.Fatal(err)
+			}
+			now = rs[2].At
+			if err := svc.Record(ctx, limen.Decision{Key: rs[2].Action.Key, Verdict: limen.Ask, ReviewProbability: 1, Source: "manual", Action: &rs[2].Action}); err != nil {
+				t.Fatal(err)
+			}
+			var kept []limen.Case
+			for range 2 {
+				rep, err := svc.Replay(ctx, recs(history()), limen.ReplayOptions{Keep: true})
+				if err != nil {
+					t.Fatalf("the same replay again: %v", err)
+				}
+				if rep.Records != 6 || rep.Answered != 5 || !rep.Kept {
+					t.Errorf("report %+v", rep)
+				}
+				kept = cases()
+				if len(kept) != 6 {
+					t.Fatalf("the ledger holds %d cases for 6 records", len(kept))
+				}
+				for _, c := range kept {
+					if want := map[bool]int{true: 0, false: 1}[c.Action.ActionID == "r-4"]; len(c.Answers) != want {
+						t.Errorf("%s has %d answers, want %d", c.Action.ActionID, len(c.Answers), want)
+					}
+				}
+			}
+			for what, c := range map[string]struct {
+				change func(*limen.ReplayRecord)
+				want   limen.Code
+			}{
+				"action":      {func(r *limen.ReplayRecord) { r.Action.Name = "sh" }, limen.CodeActionConflict},
+				"time":        {func(r *limen.ReplayRecord) { r.At = r.At.Add(time.Second) }, limen.CodeAlreadyDecided},
+				"verdict":     {func(r *limen.ReplayRecord) { r.Verdict = limen.Flag }, limen.CodeAlreadyDecided},
+				"source":      {func(r *limen.ReplayRecord) { r.Source = "rules/1" }, limen.CodeAlreadyDecided},
+				"answer":      {func(r *limen.ReplayRecord) { r.Approve = new(!*r.Approve) }, limen.CodeAlreadyDecided},
+				"answer time": {func(r *limen.ReplayRecord) { r.AnsweredAt = r.AnsweredAt.Add(time.Second) }, limen.CodeAlreadyDecided},
+				"answer kind": {func(r *limen.ReplayRecord) { r.DetailsOpened = nil }, limen.CodeAlreadyDecided},
+			} {
+				rs := history()
+				rs[0].Action.ActionID, rs[0].At = "new", start.Add(-time.Minute)
+				c.change(&rs[5])
+				if _, err := svc.Replay(ctx, recs(rs), limen.ReplayOptions{Keep: true}); limen.CodeOf(err) != c.want {
+					t.Errorf("a record with another %s: %v, want %s", what, err, c.want)
+				}
+				if got := cases(); !reflect.DeepEqual(got, kept) {
+					t.Errorf("a refused record with another %s changed the ledger", what)
+				}
+			}
+			twice := history()[:1]
+			twice[0].Action.ActionID = "twice"
+			if _, err := svc.Replay(ctx, recs(append(twice, twice[0])), limen.ReplayOptions{Keep: true}); limen.CodeOf(err) != limen.CodeAlreadyDecided {
+				t.Errorf("one action in two records: %v", err)
+			}
+			if got := cases(); !reflect.DeepEqual(got, kept) {
+				t.Error("one action in two records changed the ledger")
+			}
+		})
+	}
+}
+
+// A kept replay that the store stopped part way completes when it runs again.
+func TestKeptReplayAfterAFailure(t *testing.T) {
+	for after := range 5 {
+		f := newFaulty("Put", after)
+		e := engine.New(engine.Options{Store: f, Inline: 1})
+		defer func() { _ = e.Close() }()
+		var rs []limen.ReplayRecord
+		for i := range 3 {
+			rs = append(rs, limen.ReplayRecord{At: time.Date(2026, 9, 1, 0, i, 0, 0, time.UTC), Action: bash("s", fmt.Sprintf("r-%d", i), "ls"),
+				Verdict: limen.Ask, ReviewProbability: 1, Source: "manual", Approve: new(true)})
+		}
+		if _, err := e.Replay(ctx, recs(rs), limen.ReplayOptions{Keep: true}); err == nil {
+			t.Fatalf("a replay over a store that fails after %d writes succeeded", after)
+		}
+		f.fail = ""
+		if _, err := e.Replay(ctx, recs(rs), limen.ReplayOptions{Keep: true}); err != nil {
+			t.Errorf("the replay again after %d writes: %v", after, err)
+		}
+		page, err := e.Cases(ctx, limen.CaseQuery{Org: "o", Subject: "s"})
+		if err != nil || len(page.Entries) != 3 {
+			t.Fatalf("the ledger holds %d cases for 3 records, %v", len(page.Entries), err)
+		}
+		for _, c := range page.Entries {
+			if c.Decision == nil || len(c.Answers) != 1 {
+				t.Errorf("after %d writes, %s holds decision %v and %d answers", after, c.Action.ActionID, c.Decision, len(c.Answers))
+			}
+		}
+	}
+}

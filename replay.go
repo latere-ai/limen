@@ -55,7 +55,11 @@ func (r ReplayRecord) Validate() error {
 // ReplayOptions control a replay.
 type ReplayOptions struct {
 	// Keep learns the records into the live models and the ledger, as if
-	// they had arrived as decisions and answers. Without it, a replay
+	// they had arrived as decisions and answers. A record the ledger holds
+	// already, with the same decision and answer, is not added again, so a
+	// replay that stopped part way completes when it runs again. One the
+	// ledger holds otherwise fails the replay with [CodeActionConflict] or
+	// [CodeAlreadyDecided] before a record is kept. Without Keep, a replay
 	// learns in a scratch model and keeps nothing.
 	Keep bool `json:"keep,omitzero"`
 }

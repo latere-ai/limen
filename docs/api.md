@@ -500,9 +500,12 @@ refuses a different `subject` with `invalid_profile` or `invalid_query`.
 
 Add `?keep=true` to add the records to the live models and to the ledger.
 Without `keep`, the replay uses a temporary model and keeps nothing.
-With `keep`, a record that conflicts with a case in the ledger
-(`action_conflict` or `already_decided`) stops the replay, and the
-records before it stay in the ledger.
+With `keep`, Limen adds each record that the ledger does not have. If the
+ledger has a record with the same decision and the same answer, Limen does
+not add it again. Thus you can send the same replay again after an error,
+and Limen adds the records that are missing. If the ledger has a different
+action, decision, or answer for a record (`action_conflict` or
+`already_decided`), Limen refuses the replay and adds no record.
 
 Limen reads the body one line at a time. When a record names an
 organization for the first time, Limen asks `replay.create` for that

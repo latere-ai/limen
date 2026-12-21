@@ -541,7 +541,10 @@ paths:
         is learned, and report what Limen would have suggested. Without
         keep, the replay learns in a scratch model and keeps nothing; with
         keep=true, the records are learned into the live models and the
-        ledger, as if they had arrived as decisions and answers. At most
+        ledger, as if they had arrived as decisions and answers. A record
+        the ledger holds already, with the same decision and answer, is not
+        added again; one it holds otherwise fails the replay with
+        action_conflict or already_decided before a record is kept. At most
         100000 records per replay.
       x-limen-action: replay.create
       x-limen-resource:
@@ -573,6 +576,13 @@ paths:
         "403":
           description: "403 forbidden or quota_exceeded: the caller lacks permission for the request, or the request would add a person to an organization that already has the most people Limen keeps for one organization."
           x-limen-codes: [forbidden, quota_exceeded]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "409 already_decided or action_conflict: with keep, the ledger holds another decision or answer for the action of a record, or another action under its key."
+          x-limen-codes: [already_decided, action_conflict]
           content:
             application/json:
               schema:

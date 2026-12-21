@@ -32,6 +32,11 @@ the commit log.
   its log.
 - **A replay with `keep` counts each new person one time.** Before, it counted
   each record, so a long history of one person got `quota_exceeded`.
+- **You can send a replay with `keep` again after it stopped.** Limen adds
+  the records that are missing and does not add a record two times. Before,
+  the second replay got `already_decided`. If the ledger has a different
+  decision or answer for a record, Limen refuses the replay and adds no
+  record.
 - **A replay with `keep` is faster for a person with a long history.** It reads
   the history of each person from the ledger one time, not one time for each
   record.

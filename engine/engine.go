@@ -278,6 +278,11 @@ func conflict(k limen.Key) error {
 		Detail: fmt.Sprintf("action %s for %s in %s was first recorded as a different action", k.ActionID, k.Subject, k.Org)}
 }
 
+func alreadyDecided(k limen.Key, v limen.Verdict) error {
+	return &limen.Error{Code: limen.CodeAlreadyDecided, Fields: []string{"action_id"},
+		Detail: fmt.Sprintf("action %s for %s in %s is already decided %s", k.ActionID, k.Subject, k.Org, v)}
+}
+
 // newCase assigns the case its ordinal and receive time, featurizes the
 // action and reads its scope, the one moment its input is read. approved
 // are the targets of the subject's approved cases, which give its contact.
@@ -446,8 +451,7 @@ func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time, l
 	}
 	switch {
 	case ok && c.Decision != nil:
-		return &limen.Error{Code: limen.CodeAlreadyDecided, Fields: []string{"action_id"},
-			Detail: fmt.Sprintf("action %s for %s in %s is already decided %s", d.ActionID, d.Subject, d.Org, c.Decision.Verdict)}
+		return alreadyDecided(d.Key, c.Decision.Verdict)
 	case !ok && d.Action == nil:
 		return &limen.Error{Code: limen.CodeInvalidDecision, Fields: []string{"action"},
 			Detail: fmt.Sprintf("action %s for %s in %s has no prediction, so the decision must carry the action", d.ActionID, d.Subject, d.Org)}
@@ -762,9 +766,10 @@ func (e *Engine) Forget(ctx context.Context, org, subject string) error {
 // Replay implements [limen.Admin]. Records are predicted in the order of
 // their times, each before its own answer is learned, by a scratch engine
 // of this engine's model over a memory store that copies this engine's
-// profiles and refits inline every eight answers. With Keep, the records' decisions and answers are
-// then recorded in this engine, as if they had arrived live, and its models
-// are fitted on them.
+// profiles and refits inline every eight answers. With Keep, the decisions
+// and answers of the records that this engine does not hold yet are then
+// recorded in it, as if they had arrived live, and its models are fitted on
+// them.
 func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecord, error], o limen.ReplayOptions) (limen.ReplayReport, error) {
 	recs, err := collect(records)
 	if err != nil {
@@ -806,7 +811,7 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 		row := estimate.Row{Verdict: p.Verdict, Review: r.ReviewProbability, Shown: r.Verdict.Shown()}
 		if r.Approve != nil {
 			report.Answered++
-			if err := scratch.answerAt(ctx, answerOf(r), answeredAt(r), nil); err != nil {
+			if err := scratch.answerAt(ctx, answerOf(r), keep.AnsweredAt(r), nil); err != nil {
 				return limen.ReplayReport{}, err
 			}
 			row.Reviewed, row.Approve = row.Shown, *r.Approve
@@ -828,24 +833,19 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 	if err := e.replayFits(ctx, recs); err != nil {
 		return limen.ReplayReport{}, err
 	}
-	touched := map[subjectKey]*ledger{}
-	for _, r := range recs {
-		k := subjectKey{r.Action.Org, r.Action.Subject}
-		if touched[k] == nil {
-			cases, err := e.st.Cases(ctx, k.org, k.subject)
-			if err != nil {
+	touched, held, err := e.held(ctx, recs)
+	if err != nil {
+		return limen.ReplayReport{}, err
+	}
+	for i, r := range recs {
+		l := touched[subjectKey{r.Action.Org, r.Action.Subject}]
+		if !held[i].decision {
+			if err := e.recordAt(ctx, decisionOf(r, true), r.At, l); err != nil {
 				return limen.ReplayReport{}, err
 			}
-			touched[k] = newLedger(cases)
 		}
-	}
-	for _, r := range recs {
-		l := touched[subjectKey{r.Action.Org, r.Action.Subject}]
-		if err := e.recordAt(ctx, decisionOf(r, true), r.At, l); err != nil {
-			return limen.ReplayReport{}, err
-		}
-		if r.Approve != nil {
-			if err := e.answerAt(ctx, answerOf(r), answeredAt(r), l); err != nil {
+		if r.Approve != nil && !held[i].answer {
+			if err := e.answerAt(ctx, answerOf(r), keep.AnsweredAt(r), l); err != nil {
 				return limen.ReplayReport{}, err
 			}
 		}
@@ -858,6 +858,51 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 		}
 	}
 	return report, nil
+}
+
+// holding is what the ledger holds of a replayed record.
+type holding struct{ decision, answer bool }
+
+// held reads the history of each person the records name, once, and what it
+// holds of each record, so a replay that stopped part way adds the rest when
+// it runs again. It fails when the ledger holds a record otherwise. Each
+// record names its own action.
+func (e *Engine) held(ctx context.Context, recs []limen.ReplayRecord) (map[subjectKey]*ledger, []holding, error) {
+	at := make(map[limen.Key]int, len(recs))
+	for i, r := range recs {
+		at[r.Action.Key] = i
+	}
+	ledgers, out := map[subjectKey]*ledger{}, make([]holding, len(recs))
+	for _, r := range recs {
+		k := subjectKey{r.Action.Org, r.Action.Subject}
+		if ledgers[k] != nil {
+			continue
+		}
+		cases, err := e.st.Cases(ctx, k.org, k.subject)
+		if err != nil {
+			return nil, nil, err
+		}
+		ledgers[k] = newLedger(cases)
+		for _, c := range cases {
+			i, ok := at[c.Action.Key]
+			if !ok {
+				continue
+			}
+			dg, err := keep.Digest(recs[i].Action)
+			switch {
+			case err != nil:
+				return nil, nil, err
+			case dg != c.Digest:
+				return nil, nil, conflict(c.Action.Key)
+			case c.Decision == nil:
+				continue
+			case !keep.Agrees(recs[i], *c.Decision, c.DecidedAt, c.Answers):
+				return nil, nil, alreadyDecided(c.Action.Key, c.Decision.Verdict)
+			}
+			out[i] = holding{decision: true, answer: len(c.Answers) > 0}
+		}
+	}
+	return ledgers, out, nil
 }
 
 // replayFits checks that the people the records name fit in their
@@ -878,15 +923,6 @@ func (e *Engine) replayFits(ctx context.Context, recs []limen.ReplayRecord) erro
 // answerOf is a replayed record's answer, with how the person gave it.
 func answerOf(r limen.ReplayRecord) limen.Answer {
 	return limen.Answer{Key: r.Action.Key, Approve: *r.Approve, HowAnswered: r.HowAnswered}
-}
-
-// answeredAt is when a replayed record's answer came: AnsweredAt, or the
-// record's time when it has none, so the time Limen measures is zero.
-func answeredAt(r limen.ReplayRecord) time.Time {
-	if r.AnsweredAt.IsZero() {
-		return r.At
-	}
-	return r.AnsweredAt
 }
 
 // decisionOf is a replayed record's decision, carrying its action when the

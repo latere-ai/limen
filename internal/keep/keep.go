@@ -13,6 +13,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"reflect"
 	"time"
 
 	"latere.ai/x/limen"
@@ -48,6 +49,31 @@ func Digest(a limen.Action) (string, error) {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Agrees reports whether a case that has a decision says what a replayed
+// record says: the same decision at the same time and, once the case has an
+// answer, the same first answer. A record without an answer says nothing
+// about one.
+func Agrees(r limen.ReplayRecord, d limen.Decision, decidedAt time.Time, answers []limen.RecordedAnswer) bool {
+	if d.Verdict != r.Verdict || d.ReviewProbability != r.ReviewProbability || d.Source != r.Source || !decidedAt.Equal(r.At) {
+		return false
+	}
+	if r.Approve == nil || len(answers) == 0 {
+		return true
+	}
+	a := answers[0]
+	return a.Approve == *r.Approve && a.By == r.Action.Subject && a.At.Equal(AnsweredAt(r)) &&
+		reflect.DeepEqual(a.HowAnswered, r.Kept())
+}
+
+// AnsweredAt is when a replayed record's answer came: its AnsweredAt, or the
+// record's time when it has none, so the time Limen measures is zero.
+func AnsweredAt(r limen.ReplayRecord) time.Time {
+	if r.AnsweredAt.IsZero() {
+		return r.At
+	}
+	return r.AnsweredAt
 }
 
 // SettingOf is the setting an option sets: zero is the contract's value

@@ -142,12 +142,12 @@ before.
 
 A replay applies the same arithmetic to recorded history. It orders the
 records by `at`, predicts each before learning its answer, counts
-Limen's would-be verdicts, and estimates the false-allow rate of
-Limen's would-be allows from the recorded review probabilities, with
-`covered` saying how much of that the history can speak for. With
-`keep`, the records enter the ledger and the models as if they had
-arrived live, each recorded answer becoming its case's review when its
-recorded verdict was shown.
+Limen's would-be verdicts, and estimates the false-allow rate of Limen's
+would-be allows from the recorded review probabilities, with `covered`
+saying how much of that the history can speak for. With `keep`, the
+records the ledger does not hold yet enter it and the models as if they
+had arrived live ([[003-http-api]]), each recorded answer becoming its
+case's review when its recorded verdict was shown.
 
 ## Acceptance criteria
 

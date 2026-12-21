@@ -201,7 +201,7 @@ func (e *Engine) Compare(ctx context.Context, records iter.Seq2[limen.ReplayReco
 		d := decisionOf(r, false)
 		s := step{at: r.At, action: r.Action, decision: &d, decidedAt: r.At}
 		if r.Approve != nil {
-			s.answers, s.answerAt = []limen.Answer{answerOf(r)}, []time.Time{answeredAt(r)}
+			s.answers, s.answerAt = []limen.Answer{answerOf(r)}, []time.Time{keep.AnsweredAt(r)}
 		}
 		steps = append(steps, s)
 	}

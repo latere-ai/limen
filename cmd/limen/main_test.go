@@ -271,16 +271,26 @@ func TestClosedStdout(t *testing.T) {
 }
 
 // A kept replay lands in the ledger on disk: replaying the same history into
-// it again finds every action already decided.
+// it again succeeds and adds nothing.
 func TestKeepIntoAStore(t *testing.T) {
 	data := history(t, 4)
 	ledger := t.TempDir()
 	if code, out, errOut := runCLI(t, "", env(nil), "replay", "topos", "--data", data, "--store", ledger, "--keep"); code != exitOK {
 		t.Fatalf("keep: exit %d:\n%s%s", code, out, errOut)
 	}
-	code, out, errOut := runCLI(t, "", env(nil), "replay", "topos", "--data", data, "--store", ledger, "--keep")
-	if code != exitFail || !strings.Contains(out+errOut, "already has a decision") {
+	logs, err := filepath.Glob(filepath.Join(ledger, "subjects", "*", "*", "cases.ndjson"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("the ledger holds the logs %v, %v", logs, err)
+	}
+	before, err := os.ReadFile(logs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runCLI(t, "", env(nil), "replay", "topos", "--data", data, "--store", ledger, "--keep"); code != exitOK {
 		t.Errorf("a second kept replay: exit %d:\n%s%s", code, out, errOut)
+	}
+	if after, err := os.ReadFile(logs[0]); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("a second kept replay changed the log from %d to %d bytes, %v", len(before), len(after), err)
 	}
 }
 

@@ -6,7 +6,7 @@ depends_on: [001-architecture.md, 002-contract.md]
 affects: [api/, authorizer/, client/, cmd/limend/, server/]
 effort: medium
 created: 2026-09-28
-updated: 2026-11-07
+updated: 2026-12-21
 author: changkun
 ---
 
@@ -68,7 +68,13 @@ a profile, `subject` on the profile routes, and the reports are
 Every route answers the errors of [[002-contract]] that its contract
 method can return, plus `unauthenticated`, `forbidden`, `body_too_large`
 for a body past its limit, `internal` and `authorizer_unavailable`; the
-OpenAPI document lists them per operation. *Amended 2026-11-07:* every
+OpenAPI document lists them per operation. *Amended 2026-12-21:* a
+replay with `keep` adds the records the ledger does not hold. A record
+whose action, decision and answer the ledger holds is skipped, and a
+missing answer is added to a decision it holds, so a replay that stopped
+part way completes when it runs again. A record the ledger holds
+otherwise fails the replay with `action_conflict` or `already_decided`
+(409) before a record is kept. *Amended 2026-11-07:* every
 route can also answer `rate_limited` (429, with `Retry-After`): the
 server counts each request against its client address before it reads
 the token, `server.DefaultAddressRequestsPerMinute` (6000) a minute per
