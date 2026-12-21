@@ -36,6 +36,8 @@ the commit log.
   platform.** Limen refuses a cost profile whose claim needs more than
   1,000,000,000 clean audits with `invalid_profile`. If a saved profile has
   such a claim, the profile still applies, and its certificate does not hold.
+- **The detail of an `invalid_query` error starts with its first problem.**
+  Before, it started with a semicolon when a parameter did not parse.
 - **You can send a replay with `keep` again after it stopped.** Limen adds
   the records that are missing and does not add a record two times. Before,
   the second replay got `already_decided`. If the ledger has a different

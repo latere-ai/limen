@@ -520,6 +520,14 @@ func TestQueryErrors(t *testing.T) {
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/cases?org=o&subject=s&limit=0", ""}), limen.CodeInvalidQuery, "limit")
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/cases?org=o&subject=s&limit=x&pending=maybe", ""}), limen.CodeInvalidQuery, "limit", "pending")
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/cases?subject=s&limit=501", ""}), limen.CodeInvalidQuery, "org", "limit")
+	for q, want := range map[string]string{
+		"org=o&subject=s&limit=x": `"detail":"query parameters [limit] do not parse"`,
+		"subject=s&limit=x":       `; query parameters [limit] do not parse"`,
+	} {
+		if body := do(t, h, req{http.MethodGet, "/v1/cases?" + q, ""}).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%s: %s, want %s", q, body, want)
+		}
+	}
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/reliability?org=o&subject=s&of=learned&from=yesterday&to=2026-10-02T00:00:00Z", ""}), limen.CodeInvalidQuery, "from")
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/reliability?org=o&subject=s&of=learned", ""}), limen.CodeInvalidQuery, "from")
 	wantCode(t, do(t, h, req{http.MethodGet, "/v1/calibration?org=o&subject=s&from=yesterday&to=2026-10-02T00:00:00Z", ""}), limen.CodeInvalidQuery, "from")

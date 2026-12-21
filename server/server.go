@@ -614,7 +614,10 @@ func queryError(err error, fields []string) error {
 		}
 	}
 	if len(fields) > 0 {
-		e.Detail = cmp.Or(e.Detail+"; ", "") + fmt.Sprintf("query parameters %v do not parse", fields)
+		if e.Detail != "" {
+			e.Detail += "; "
+		}
+		e.Detail += fmt.Sprintf("query parameters %v do not parse", fields)
 	}
 	return e
 }
