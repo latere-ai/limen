@@ -50,12 +50,11 @@ type Ledger interface {
 // recorded history, and forgetting a person.
 type Admin interface {
 	// Profile returns the profile that applies to the scope: the most
-	// specific saved one, or [DefaultProfile].
+	// specific saved one, or [DefaultProfile]. With a Subject in the scope
+	// it returns that person's own profile when one is saved, and otherwise
+	// the organization's profile for the scope of the org alone: what the
+	// person saved, not the meet.
 	Profile(ctx context.Context, s Scope) (Profile, error)
-	// Profile with a Subject in the scope returns that person's own
-	// profile when one is saved, and otherwise the organization's profile
-	// for the scope of the org alone: what the person saved, not the meet.
-	//
 	// PutProfile validates the profile, derives its thresholds, fills a
 	// zero Certify with [DefaultCertify], stores it, and returns it.
 	PutProfile(ctx context.Context, p Profile) (Profile, error)

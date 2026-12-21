@@ -273,7 +273,7 @@ func TestConfiguration(t *testing.T) {
 		{nil, nil, exitConfig, "set LIMEN_TOKEN"},
 		{[]string{"extra"}, map[string]string{"LIMEN_TOKEN": "x"}, exitConfig, `unexpected argument "extra"`},
 		{[]string{"-bogus"}, nil, exitConfig, "flag provided but not defined"},
-		{[]string{"-h"}, nil, exitOK, "Usage: limend"},
+		{[]string{"-h"}, nil, exitOK, "docs/configuration.md gives each variable"},
 		{[]string{"-version"}, nil, exitOK, "limend dev"},
 		{nil, map[string]string{"LIMEN_TOKEN": "x"}, exitConfig, "no directory for the ledger"},
 		{nil, map[string]string{"LIMEN_TOKEN": "x", "LIMEN_DATA_DIR": "DIR", "LIMEN_BASE_PATH": "/v1/oversight/"}, exitConfig, "LIMEN_BASE_PATH is not correct"},

@@ -144,7 +144,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	fs.SetOutput(errOut)
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	fs.Usage = func() {
-		errOut.Print("Usage: limend [-version]\n\nThe environment variables LIMEN_TOKEN, LIMEN_ADDR, LIMEN_DATA_DIR, and LIMEN_SUBJECT configure limend.\n")
+		errOut.Print("Usage: limend [-version]\n\nEnvironment variables configure limend. For one person, set LIMEN_TOKEN. For a hosted server, set LIMEN_OIDC_ISSUERS and LIMEN_OIDC_AUDIENCE. docs/configuration.md gives each variable.\n")
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

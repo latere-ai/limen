@@ -38,6 +38,8 @@ the commit log.
   such a claim, the profile still applies, and its certificate does not hold.
 - **The detail of an `invalid_query` error starts with its first problem.**
   Before, it started with a semicolon when a parameter did not parse.
+- **`limend -h` tells how to start a hosted server** and where the
+  documentation gives each variable.
 - **You can send a replay with `keep` again after it stopped.** Limen adds
   the records that are missing and does not add a record two times. Before,
   the second replay got `already_decided`. If the ledger has a different
