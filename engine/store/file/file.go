@@ -360,7 +360,7 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 		// The case is stored whether or not the log gets shorter.
 		if err := s.compact(sub); err != nil {
 			sub.held = sub.lines + compactSlack
-			s.log.Error("limen cannot rewrite a case log", "detail", err.Error())
+			s.log.ErrorContext(ctx, "limen cannot rewrite a case log", "detail", err.Error())
 		}
 	}
 	return nil
