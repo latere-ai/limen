@@ -277,3 +277,21 @@ func TestEngineRefusesLongStrings(t *testing.T) {
 		t.Errorf("the store holds %v, %v", subs, err)
 	}
 }
+
+// A kept replay counts each new person once, however many records name them.
+func TestReplayCountsPeopleOnce(t *testing.T) {
+	e := engine.New(engine.Options{Inline: 1, MaxSubjects: 3})
+	defer func() { _ = e.Close() }()
+	var rs []limen.ReplayRecord
+	for i := range 6 {
+		rs = append(rs, limen.ReplayRecord{At: time.Date(2026, 9, 1, 0, i, 0, 0, time.UTC),
+			Action: bash(fmt.Sprintf("person-%d", i%3), fmt.Sprintf("r-%d", i), "ls"), Verdict: limen.Ask, ReviewProbability: 1, Source: "manual"})
+	}
+	if _, err := e.Replay(ctx, recs(rs), limen.ReplayOptions{Keep: true}); err != nil {
+		t.Fatalf("six records of three people in an organization of three: %v", err)
+	}
+	rs[5].Action = bash("person-3", "r-6", "ls")
+	if _, err := e.Replay(ctx, recs(rs[5:]), limen.ReplayOptions{Keep: true}); limen.CodeOf(err) != limen.CodeQuotaExceeded {
+		t.Errorf("a fourth person: %v, want quota_exceeded", err)
+	}
+}

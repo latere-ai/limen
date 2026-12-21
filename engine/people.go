@@ -124,7 +124,7 @@ func (p *people) remove(org, subject string) {
 }
 
 // fits reports, without admitting anyone, whether the people in subjects
-// that are new to org would fit in it, and fails with
+// that are new to org would fit in it, each counted once, and fails with
 // [limen.CodeQuotaExceeded] when they would not. A replay asks it before it
 // writes a record, so a refusal leaves nothing half kept.
 func (p *people) fits(ctx context.Context, org string, subjects []string) error {
@@ -137,13 +137,13 @@ func (p *people) fits(ctx context.Context, org string, subjects []string) error 
 	if err := p.load(ctx, r, org); err != nil {
 		return err
 	}
-	fresh := 0
+	fresh := map[string]struct{}{}
 	for _, s := range subjects {
 		if _, ok := r.set[s]; !ok {
-			fresh++
+			fresh[s] = struct{}{}
 		}
 	}
-	if len(r.set)+fresh > p.max {
+	if len(r.set)+len(fresh) > p.max {
 		return quotaError(org, p.max)
 	}
 	return nil

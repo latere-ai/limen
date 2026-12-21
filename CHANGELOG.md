@@ -30,6 +30,8 @@ the commit log.
 - **A request does not fail when only the cleanup of a case log fails.** The
   case is stored, so `limend` accepts the request and writes the failure in
   its log.
+- **A replay with `keep` counts each new person one time.** Before, it counted
+  each record, so a long history of one person got `quota_exceeded`.
 
 ## v0.10.2 - 2026-12-11
 
