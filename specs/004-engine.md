@@ -395,7 +395,7 @@ the asserted bound of criterion 6 are still open.
 |---|---|
 | 1 | `TestGolden` (kernel); `TestFitGolden`, `TestPredictGolden`, `TestLogCDFGolden` (gp), each within 1e-10 or tighter |
 | 2 | `TestGroupLayout`, `TestEmptyAction`, `TestEncodings`, `TestGroupDistanceBound`, `FuzzOf` |
-| 3 | `TestShellClasses`, `TestShellDestructive`, `TestShellOutsideWorkspace`, `TestShellPrograms`, `TestRedirection`, `TestShellDepthBound`, `FuzzReadShell` |
+| 3 | `TestShellClasses`, `TestShellDestructive`, `TestShellOutsideWorkspace`, `TestShellPrograms`, `TestShellReadsEachSpelling`, `TestShellKeywords`, `TestShellOrdinaryCommands`, `TestShellDepthBound`, `FuzzReadShell` |
 | 4 | `TestLearns`, `TestForgetDropsTheModel`, `TestPrior`, `TestCostsThresholds`; the conformance case `UnknownIsAnAsk` |
 | 5 | `TestTimeCountsDecisions`; the store rules `NextT` and `NextTConcurrent` |
 | 6 | `TestPredictionNeverFits`, on the fake clock of `testing/synctest`, and `TestWarmPredictionAt512` (`engine/fit_test.go`); `BenchmarkPredictWarm512` reports a 99th percentile of 2.7 ms on an Apple M5 Pro. The gate does not assert the 5 ms bound, because under the race detector a prediction takes about 63 ms. An asserted bound on a reference runner is planned after Limen is open source |
