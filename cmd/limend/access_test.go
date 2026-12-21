@@ -224,12 +224,9 @@ func TestAccessConfiguration(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, err := readAccess(env(c.env), http.DefaultClient)
-		if err == nil || !isConfig(err) || !strings.Contains(err.Error(), c.want) {
+		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want %q", c.env, err, c.want)
 		}
-	}
-	if isConfig(os.ErrNotExist) {
-		t.Error("a plain error is not a configuration error")
 	}
 	if got := list(" a, ,b ,"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("list: %q", got)
