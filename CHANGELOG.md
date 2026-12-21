@@ -18,10 +18,9 @@ the commit log.
   commands of a process substitution, and each file that a redirection
   writes to. Approvals of a command that reads do not cover them, so Limen
   can ask about a line that it did not ask about before.
-- **A loop, a condition, or a group reads as the commands in it.** Before,
-  it read as `other command`. Now its label and its scope name what it
-  does, for example that you cannot undo it, and only approvals of those
-  commands cover it.
+- **A loop, a condition, or a group reads as the commands in it.** Its label
+  and its scope name what it does, for example that you cannot undo it, and
+  only approvals of those commands cover it.
 - **A case log that you repair while `limend` runs is read correctly.** Before,
   Limen counted a case more than one time until the next start.
 - **A full disk does not damage the ledger.** When `limend` cannot write a
