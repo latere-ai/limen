@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,7 +139,7 @@ func replay(args []string, stdin io.Reader, out, errOut *errwriter.Writer, geten
 
 	st := store.Store(store.NewMemory())
 	if o.store != "" {
-		f, err := file.Open(o.store)
+		f, err := file.OpenWith(o.store, file.Options{Logger: slog.New(slog.NewTextHandler(errOut, nil))})
 		if err != nil {
 			errOut.Printf("limen replay: %v\n", err)
 			return exitFail
