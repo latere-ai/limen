@@ -24,6 +24,9 @@ the commit log.
   commands cover it.
 - **A case log that you repair while `limend` runs is read correctly.** Before,
   Limen counted a case more than one time until the next start.
+- **A full disk does not damage the ledger.** When `limend` cannot write a
+  case, it refuses the request, and the cases that it stores later stay
+  complete and readable after a restart.
 
 ## v0.10.2 - 2026-12-11
 

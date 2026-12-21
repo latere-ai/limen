@@ -26,8 +26,10 @@
 // final line that is incomplete or does not parse; replay ignores it and
 // truncates the file back to the last complete line. A line that does not
 // parse anywhere else is damage, and the subject fails to load rather than
-// losing cases silently. When a log holds more than twice as many lines as
-// live cases, plus 64, it is rewritten with one line per case, atomically.
+// losing cases silently. An append that fails, as on a full volume, may
+// leave the same part of a line; the next append takes it off first. When
+// a log holds more than twice as many lines as live cases, plus 64, it is
+// rewritten with one line per case, atomically.
 //
 // The counter of [store.Store.NextT] lives in memory and resumes after a
 // reopen at one past the largest ordinal the log holds, so an ordinal a
@@ -119,6 +121,8 @@ type subject struct {
 	lines  int               // lines in the log
 	next   int64             // the next ordinal NextT hands out
 	exists bool              // the directory exists on disk
+	torn   bool              // a failed append may have left a part of its line
+	whole  int64             // the length of a torn log up to its last whole line
 }
 
 // Open opens the store in dir, creating the directory when it is missing,
@@ -228,7 +232,7 @@ func (sub *subject) load() error {
 		return nil
 	}
 	// A load that failed left what it read before the damaged line.
-	sub.keys, sub.latest, sub.lines, sub.next = nil, map[string][]byte{}, 0, 0
+	sub.keys, sub.latest, sub.lines, sub.next, sub.torn = nil, map[string][]byte{}, 0, 0, false
 	path := filepath.Join(sub.dir, "cases.ndjson")
 	data, err := os.ReadFile(path)
 	switch {
@@ -338,7 +342,7 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 	if err := s.ensureDir(sub, k.Org, k.Subject); err != nil {
 		return err
 	}
-	if err := s.append(filepath.Join(sub.dir, "cases.ndjson"), append(slices.Clone(b), '\n')); err != nil {
+	if err := s.append(sub, append(slices.Clone(b), '\n')); err != nil {
 		return err
 	}
 	if _, seen := sub.latest[k.ActionID]; !seen {
@@ -353,10 +357,24 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 	return nil
 }
 
-func (s *Store) append(path string, line []byte) error {
+// append adds a line to the subject's log. A line stands only when append
+// returns nil: what a failed append wrote is taken off before the next one,
+// which is refused while it cannot be. The caller holds sub.mu.
+func (s *Store) append(sub *subject, line []byte) error {
+	path := filepath.Join(sub.dir, "cases.ndjson")
+	if sub.torn {
+		if err := os.Truncate(path, sub.whole); err != nil {
+			return fmt.Errorf("file store: truncate the torn end of %s: %w", path, err)
+		}
+		sub.torn = false
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return fmt.Errorf("file store: open %s: %w", path, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("file store: append to %s: %w", path, errors.Join(err, f.Close()))
 	}
 	_, werr := f.Write(line)
 	var serr error
@@ -365,6 +383,7 @@ func (s *Store) append(path string, line []byte) error {
 	}
 	cerr := f.Close()
 	if err := errors.Join(werr, serr, cerr); err != nil {
+		sub.torn, sub.whole = true, info.Size()
 		return fmt.Errorf("file store: append to %s: %w", path, err)
 	}
 	return nil
@@ -813,6 +832,6 @@ func (s *Store) Forget(ctx context.Context, org, name string) error {
 	// Reset field by field: sub.mu is held and must survive.
 	sub.loaded, sub.exists = false, false
 	sub.keys, sub.latest = nil, nil
-	sub.lines, sub.next = 0, 0
+	sub.lines, sub.next, sub.torn = 0, 0, false
 	return nil
 }
