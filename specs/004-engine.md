@@ -83,14 +83,16 @@ unknown tool, a missing target or environment has a defined encoding.
 case-insensitively, in `bash`, `shell`, `sh`, `exec_command`,
 `run_shell_command`, `local_shell`, and reads the input's `command` (a
 string, or an array of strings joined by spaces) or `cmd`. It splits the
-command into segments on `&&`, `||`, `;`, `|` and newlines; in each
-segment it skips leading `NAME=value` assignments and the wrappers
-`sudo`, `env`, `time`, `nohup` and `command`, and takes the program's
-base name and its first argument. It is a static, worst-case reading
-before execution, not a parser: a chain is as dangerous as its most
-dangerous segment, and an unrecognized program contributes its name
-token and no class. Its rules seed from the research's `bashmap`
-heuristics.
+command into segments on `&&`, `||`, `;`, `|` and newlines, and reads
+the command of a process substitution and each command that `find` or
+`fd` runs as a segment of its own; a redirection is read with or without
+a space before it; in each segment it skips leading `NAME=value`
+assignments and the wrappers `sudo`, `env`, `time`, `nohup` and
+`command`, and takes the program's base name and its first argument. It
+is a static, worst-case reading before execution, not a parser: a chain
+is as dangerous as its most dangerous segment, and an unrecognized
+program contributes its name token and no class. Its rules seed from the
+research's `bashmap` heuristics.
 
 | Class | Programs (and subcommands) |
 |---|---|
@@ -412,7 +414,7 @@ the asserted bound of criterion 6 are still open.
 | a prediction never fits | true for `limend`, which fits in the background; `Options.Inline` fits in the caller's goroutine, and a replay's scratch engine uses it | a replay must learn each answer before its next prediction |
 | a prediction suggests `thresholds.Verdict(approve)` | an `allow` below the answer minimum is an `ask` with `minimum` set (amended above) | one approval is not a pattern; interim until the consent spec |
 | fitters take the oldest model first | fits run first in, first out, as each model's debounce releases it | no order was implemented; the debounce releases a model about one second after its newest answer |
-| the featurizer's encodings | the program-class group has unit length, the attribute group at most `1/sqrt 2`, the signal group at most 1; the shell reader also reads `sh -c`, `eval` and `find -exec`, and knows more wrappers, destructive forms and protected paths | recorded in the `engine/featurize` package documentation |
+| the featurizer's encodings | the program-class group has unit length, the attribute group at most `1/sqrt 2`, the signal group at most 1; the shell reader also reads `sh -c` and `eval`, and knows more wrappers, destructive forms and protected paths | recorded in the `engine/featurize` package documentation |
 
 ### What this leaves open
 

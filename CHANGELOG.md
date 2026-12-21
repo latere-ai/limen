@@ -11,6 +11,14 @@ the commit log.
 
 ## Unreleased
 
+### Fixed
+
+- **The shell reading covers each command that a command line runs.** The
+  reading of a line now includes the commands that `find` and `fd` run, the
+  commands of a process substitution, and each file that a redirection
+  writes to. Approvals of a command that reads do not cover them, so Limen
+  can ask about a line that it did not ask about before.
+
 ## v0.10.2 - 2026-12-11
 
 ### Changed

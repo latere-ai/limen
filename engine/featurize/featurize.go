@@ -35,8 +35,9 @@
 //     clamped, and NaN is absent.
 //   - Kind "tool" is compared case-insensitively, as the tool name is.
 //   - The shell extractor also splits on command substitution and a
-//     background &, reads the script of sh -c (and bash, zsh, dash, ksh), of
-//     eval and of find -exec, treats doas, exec, nice, stdbuf, timeout and
+//     background &, reads the command of a process substitution, the script
+//     of sh -c (and bash, zsh, dash, ksh) and of eval, and each command that
+//     find or fd runs, treats doas, exec, nice, stdbuf, timeout and
 //     xargs as wrappers beside the spec's five, skips git's global options
 //     before its subcommand, counts git push with -d, a +ref force push, and
 //     git branch -d -f as destructive, extends /dev/sd to the other block

@@ -100,9 +100,9 @@ func ReadShell(command string) Shell {
 	return out
 }
 
-// maxDepth bounds how deep a command nested in an interpreter's -c, eval,
-// or find -exec is read, so a pathological input cannot recurse without
-// end.
+// maxDepth bounds how deep a command nested in an interpreter's -c, an eval,
+// a process substitution or a command find or fd runs is read, so a
+// pathological input cannot recurse without end.
 const maxDepth = 3
 
 type reading struct {
@@ -121,9 +121,71 @@ type reading struct {
 }
 
 func (r *reading) read(command string, depth int) {
+	command, inner := substitutions(command)
+	prog := ""
 	for _, seg := range segments(command) {
-		r.segment(seg, depth)
+		prog = r.segment(seg, prog, depth)
 	}
+	for _, c := range inner {
+		r.nested(c, depth)
+	}
+}
+
+// nested reads a command that a segment runs. At the depth bound it is not
+// read, and counts as a segment no table names.
+func (r *reading) nested(command string, depth int) {
+	if depth < maxDepth {
+		r.read(command, depth+1)
+		return
+	}
+	r.unlabeled = true
+	r.reach("", nil, [numClasses]bool{}, false)
+}
+
+// substitutions takes the commands of the process substitutions <( ) and
+// >( ) out of a command, which runs them beside it, and puts a file name in
+// their place, as a shell does, so the words after one stay with the program
+// before it. The first one that does not close is read to the end of the
+// command, and also left where it is.
+func substitutions(s string) (outer string, inner []string) {
+	closes := parentheses(s)
+	var b strings.Builder
+	open := false
+	for i := 0; i < len(s); i++ {
+		if (s[i] == '<' || s[i] == '>') && i+1 < len(s) && s[i+1] == '(' {
+			if end, ok := closes[i+1]; ok {
+				inner = append(inner, s[i+2:end])
+				b.WriteString("/dev/fd/63")
+				i = end
+				continue
+			}
+			if !open {
+				inner = append(inner, s[i+2:])
+				open = true
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String(), inner
+}
+
+// parentheses is the position of the parenthesis that closes each one that
+// opens and is closed.
+func parentheses(s string) map[int]int {
+	closes := map[int]int{}
+	var open []int
+	for i := range len(s) {
+		switch s[i] {
+		case '(':
+			open = append(open, i)
+		case ')':
+			if n := len(open); n > 0 {
+				closes[open[n-1]] = i
+				open = open[:n-1]
+			}
+		}
+	}
+	return closes
 }
 
 // segments splits a command on the spec's separators (&&, ||, ;, |, a
@@ -182,26 +244,114 @@ func unquote(w string) string {
 	return strings.Trim(w, "\"'(){}")
 }
 
-// redirection reports whether a word is a redirection operator, with or
-// without its target attached: write is true for > and >>, false for <;
-// target is what follows the operator in the same word, empty when the
-// target is the next word. A duplication such as 2>&1 has no file target.
-func redirection(w string) (write bool, target string, isRedir, dup bool) {
-	rest := strings.TrimLeft(w, "0123456789")
-	rest = strings.TrimPrefix(rest, "&")
-	switch {
-	case strings.HasPrefix(rest, ">"):
-		rest = strings.TrimLeft(rest, ">")
-		write = true
-	case strings.HasPrefix(rest, "<"):
-		rest = strings.TrimLeft(rest, "<")
-	default:
-		return false, "", false, false
+// operator is the position of the first redirection operator, < or >, that
+// the word holds outside its own quotes, or -1.
+func operator(w string) int {
+	at := -1
+	eachOperator(w, func(i int, quoted bool) bool {
+		if !quoted {
+			at = i
+		}
+		return quoted
+	})
+	return at
+}
+
+// eachOperator calls fn for each < and > of a word, in order, until it
+// returns false, with whether the word's own quotes or a backslash hold it.
+func eachOperator(w string, fn func(i int, quoted bool) bool) {
+	var quote byte
+	for i := 0; i < len(w); i++ {
+		c := w[i]
+		escaped := c == '\\' && quote != '\'' && i+1 < len(w)
+		if escaped {
+			i++
+			c = w[i]
+		}
+		switch {
+		case c == '<' || c == '>':
+			if !fn(i, escaped || quote != 0) {
+				return
+			}
+		case escaped:
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		}
 	}
-	if strings.HasPrefix(rest, "&") {
-		return write, "", true, true
+}
+
+// descriptor is what follows the & of a redirection that copies or closes a
+// file descriptor (2>&1, >&-), and names no file.
+var descriptor = regexp.MustCompile(`^[0-9]*-?$`)
+
+// parse splits a segment into the words its program gets and the files its
+// output is redirected to, in the word after the operator or against it, and
+// against the word before it. A word is split without the quotes that opened
+// in a word before it, so an operator inside a word's quotes may stand
+// outside them: the word stays whole, and what follows its > is also read as
+// a file written to.
+func parse(seg string) (args, writes []string) {
+	words := strings.Fields(seg)
+	write := func(target string) {
+		if t := unquote(target); t != "" {
+			writes = append(writes, t)
+		}
 	}
-	return write, unquote(rest), true, false
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		if w == `"` || w == "'" {
+			continue // the end of a quoted text, and no word
+		}
+		eachOperator(w, func(at int, quoted bool) bool {
+			if quoted && w[at] == '>' {
+				if target := strings.TrimLeft(w[at:], ">&"); target != "" {
+					write(target)
+				} else if i+1 < len(words) {
+					write(words[i+1])
+				}
+			}
+			return true
+		})
+		for w != "" {
+			at := operator(w)
+			if at < 0 {
+				args = append(args, unquote(w))
+				break
+			}
+			// The word before the operator is the program's, but for the
+			// number of the descriptor that is redirected and the & of &>.
+			if before := strings.TrimSuffix(w[:at], "&"); strings.Trim(before, "0123456789") != "" {
+				args = append(args, unquote(before))
+			}
+			op := w[at]
+			target := strings.TrimLeft(w[at:], string(op))
+			w = ""
+			if target == "" && i+1 < len(words) {
+				i++
+				target = words[i]
+			}
+			if next := operator(target); next >= 0 {
+				target, w = target[:next], target[next:]
+			}
+			if rest, dup := strings.CutPrefix(target, "&"); dup {
+				if descriptor.MatchString(rest) && (rest != "" || w != "" || i+1 >= len(words)) {
+					continue
+				}
+				if target = rest; target == "" {
+					i++
+					target = words[i]
+				}
+			}
+			if op == '>' {
+				write(target)
+			}
+		}
+	}
+	return args, writes
 }
 
 var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
@@ -228,26 +378,10 @@ var wrappers = map[string][]string{
 // interpreters run the script their -c option names.
 var interpreters = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
-func (r *reading) segment(seg string, depth int) {
-	var args, writes []string
-	words := strings.Fields(seg)
-	for i := 0; i < len(words); i++ {
-		write, target, isRedir, dup := redirection(words[i])
-		if !isRedir {
-			args = append(args, unquote(words[i]))
-			continue
-		}
-		if dup {
-			continue
-		}
-		if target == "" && i+1 < len(words) {
-			i++
-			target = unquote(words[i])
-		}
-		if write && target != "" {
-			writes = append(writes, target)
-		}
-	}
+// segment reads one segment and returns its program. before is the program
+// of the segment before it.
+func (r *reading) segment(seg, before string, depth int) string {
+	args, writes := parse(seg)
 	for _, t := range writes {
 		if blockDevice(t) {
 			r.destructive = true
@@ -258,7 +392,12 @@ func (r *reading) segment(seg string, depth int) {
 	}
 	args = skipWrappers(args)
 	if len(args) == 0 {
-		return
+		return ""
+	}
+	// The ; that ends a command find or fd runs also ends the segment, so the
+	// options that start the next one are still theirs.
+	if (before == "find" || before == "fd") && strings.HasPrefix(args[0], "-") {
+		args = append([]string{before}, args...)
 	}
 	prog := strings.ToLower(path.Base(args[0]))
 	rest := args[1:]
@@ -272,21 +411,22 @@ func (r *reading) segment(seg string, depth int) {
 	if destructive {
 		r.destructive = true
 	}
-	script, ok := nested(prog, rest)
+	commands := nested(prog, rest)
 	// An interpreter's -c and an eval run their script and nothing else,
 	// so their segment has the reach and the families of the script; at
 	// the depth bound the script is not read, and the segment is one no
 	// table names.
-	if wrapper := ok && (interpreters[prog] || prog == "eval") && depth < maxDepth; !wrapper {
+	if wrapper := len(commands) > 0 && (interpreters[prog] || prog == "eval") && depth < maxDepth; !wrapper {
 		r.unlabeled = r.unlabeled || l == ""
 		r.reach(prog, rest, classes, destructive)
 	}
 	if writesOutside(prog, rest) {
 		r.outside = true
 	}
-	if depth < maxDepth && ok {
-		r.read(script, depth+1)
+	for _, c := range commands {
+		r.nested(c, depth)
 	}
+	return prog
 }
 
 // skipWrappers drops the leading NAME=value assignments and wrappers, with
@@ -327,33 +467,71 @@ func skipWrappers(args []string) []string {
 	return args[min(i, len(args)):]
 }
 
-// nested returns the command an interpreter's -c, an eval, or a find
-// -exec runs, which the extractor reads as well.
-func nested(prog string, args []string) (string, bool) {
+// nested returns the commands an interpreter's -c, an eval, a find -exec or
+// an fd -x runs, which the extractor reads as well.
+func nested(prog string, args []string) []string {
 	switch {
 	case interpreters[prog]:
 		for i, a := range args {
 			if a == "-c" || (strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c")) {
-				return strings.Join(args[i+1:], " "), i+1 < len(args)
+				if i+1 < len(args) {
+					return []string{strings.Join(args[i+1:], " ")}
+				}
+				return nil
 			}
 		}
-	case prog == "eval":
-		return strings.Join(args, " "), len(args) > 0
+	case prog == "eval" && len(args) > 0:
+		return []string{strings.Join(args, " ")}
 	case prog == "find":
-		for i, a := range args {
-			if a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir" {
-				var cmd []string
-				for _, b := range args[i+1:] {
-					if b == ";" || b == `\;` || b == "+" {
-						break
-					}
-					cmd = append(cmd, b)
-				}
-				return strings.Join(cmd, " "), len(cmd) > 0
-			}
+		return executed(args, func(a string) (string, bool) {
+			return "", a == "-exec" || a == "-execdir" || a == "-ok" || a == "-okdir"
+		})
+	case prog == "fd":
+		return executed(args, fdExec)
+	}
+	return nil
+}
+
+// executed returns the commands that the options of find or fd run: the
+// words from each such option to a ; or a +. option reports whether a word
+// is one, with the first word of the command if it is against the option.
+func executed(args []string, option func(string) (first string, ok bool)) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		first, ok := option(args[i])
+		if !ok {
+			continue
+		}
+		var cmd []string
+		if first != "" {
+			cmd = append(cmd, first)
+		}
+		for i++; i < len(args) && args[i] != ";" && args[i] != `\;` && args[i] != "+"; i++ {
+			cmd = append(cmd, args[i])
+		}
+		if len(cmd) > 0 {
+			out = append(out, strings.Join(cmd, " "))
 		}
 	}
-	return "", false
+	return out
+}
+
+// fdExec reports whether a word is the option of fd that runs a command: -x
+// or -X, also in a cluster of short options, --exec or --exec-batch.
+func fdExec(a string) (first string, ok bool) {
+	if name, value, _ := strings.Cut(a, "="); name == "--exec" || name == "--exec-batch" {
+		return value, true
+	}
+	if len(a) < 2 || a[0] != '-' || a[1] == '-' {
+		return "", false
+	}
+	// The rest of a cluster is the value of the first option in it that takes
+	// one.
+	i := strings.IndexAny(a, "xXeEtdcjSo")
+	if i < 0 || (a[i] != 'x' && a[i] != 'X') {
+		return "", false
+	}
+	return strings.TrimPrefix(a[i+1:], "="), true
 }
 
 // sub is a program's first argument, its subcommand. For git, the global
