@@ -22,6 +22,8 @@ the commit log.
   it read as `other command`. Now its label and its scope name what it
   does, for example that you cannot undo it, and only approvals of those
   commands cover it.
+- **A case log that you repair while `limend` runs is read correctly.** Before,
+  Limen counted a case more than one time until the next start.
 
 ## v0.10.2 - 2026-12-11
 

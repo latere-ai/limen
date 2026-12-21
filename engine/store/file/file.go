@@ -227,7 +227,8 @@ func (sub *subject) load() error {
 	if sub.loaded {
 		return nil
 	}
-	sub.latest = map[string][]byte{}
+	// A load that failed left what it read before the damaged line.
+	sub.keys, sub.latest, sub.lines, sub.next = nil, map[string][]byte{}, 0, 0
 	path := filepath.Join(sub.dir, "cases.ndjson")
 	data, err := os.ReadFile(path)
 	switch {

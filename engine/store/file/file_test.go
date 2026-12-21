@@ -262,6 +262,51 @@ func TestDamagedLog(t *testing.T) {
 	}
 }
 
+// A log that is repaired while the store is open reads back each case once,
+// however many loads failed before.
+func TestRepairedLog(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	for i := range 3 {
+		if err := s.Put(ctx, storetest.Case("o", "s", fmt.Sprintf("c%d", i), int64(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := logPath(t, dir, "o", "s")
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := bytes.LastIndexByte(whole[:len(whole)-1], '\n') + 1
+	if err := os.WriteFile(path, slices.Concat(whole[:last], []byte("{broken\n"), whole[last:]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir)
+	defer func() { _ = s.Close() }()
+	for range 2 {
+		if _, err := s.Cases(ctx, "o", "s"); err == nil {
+			t.Fatal("a damaged log loaded")
+		}
+	}
+	if err := os.WriteFile(path, whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := s.Cases(ctx, "o", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, c := range cs {
+		ids = append(ids, c.Action.ActionID)
+	}
+	if !slices.Equal(ids, []string{"c0", "c1", "c2"}) {
+		t.Errorf("after the repair the store holds %v", ids)
+	}
+}
+
 // A log of many replacements is compacted to one line per case, and the
 // compacted log reads back the same.
 func TestCompaction(t *testing.T) {
