@@ -31,7 +31,7 @@ telemetry: it ignores the `OTEL_*` environment variables.
 
 | Service | Credential | What `limend` sends |
 |---|---|---|
-| Each issuer in `LIMEN_OIDC_ISSUERS`, in hosted mode | None | Requests for the discovery document and the key set: when `limend` starts, when the cached key set is 5 minutes old, and for a token with an unknown key, not more than one time in 15 seconds. They contain nothing about a caller. |
+| Each issuer in `LIMEN_OIDC_ISSUERS`, in hosted mode | None | Requests for the discovery document and the key set: when `limend` starts, when the cached key set is 5 minutes old, and for a token with an unknown key, not more than one time in 15 seconds. After a request for an old key set fails, `limend` waits 5 seconds before the next one. They contain nothing about a caller. |
 | The authorization endpoint in `LIMEN_AUTHORIZER_URL` | `LIMEN_AUTHORIZER_TOKEN` or `LIMEN_AUTHORIZER_TOKEN_FILE` | One question for each request that Limen has no fresh answer for: the subject, each claim of the token of the caller, the permission, the resource, the request ID, the client address, and the user agent. [Writing an authorization endpoint](authorizer.md#the-question) gives the fields. |
 
 The authorization endpoint sees each claim of the token of each caller.

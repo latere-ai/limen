@@ -39,6 +39,10 @@ the commit log.
   Before, it started with a semicolon when a parameter did not parse.
 - **`limend -h` tells how to start a hosted server** and where the
   documentation gives each variable.
+- **An issuer that is down or slow does not stop all requests.** When it is
+  time to read its key set again, one request waits for the issuer, and the
+  other requests use the keys that `limend` has. `limend` accepts a token with
+  a new key that arrives while it reads the key set.
 - **You can send a replay with `keep` again after it stopped.** Limen adds
   the records that are missing and does not add a record two times. Before,
   the second replay got `already_decided`. If the ledger has a different
