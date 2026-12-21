@@ -45,6 +45,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
@@ -817,7 +818,7 @@ func (h *handler) readReplay(c *call) ([]limen.ReplayRecord, error) {
 	for sc.Scan() {
 		line++
 		b := sc.Bytes()
-		if len(trimSpace(b)) == 0 {
+		if len(bytes.Trim(b, " \t\r")) == 0 {
 			continue
 		}
 		if len(recs) == limen.MaxReplayRecords {
@@ -874,16 +875,6 @@ func (e *readErr) Read(p []byte) (int, error) {
 		e.err = err
 	}
 	return n, err
-}
-
-func trimSpace(b []byte) []byte {
-	for len(b) > 0 && (b[0] == ' ' || b[0] == '\t' || b[0] == '\r') {
-		b = b[1:]
-	}
-	for len(b) > 0 && (b[len(b)-1] == ' ' || b[len(b)-1] == '\t' || b[len(b)-1] == '\r') {
-		b = b[:len(b)-1]
-	}
-	return b
 }
 
 func (h *handler) report(c *call) error {

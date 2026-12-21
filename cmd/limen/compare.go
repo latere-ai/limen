@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -280,16 +281,7 @@ func kinds(a, b map[string]int) []string {
 	}
 	out := slices.Collect(maps.Keys(seen))
 	slices.SortFunc(out, func(x, y string) int {
-		if d := order(x) - order(y); d != 0 {
-			return d
-		}
-		if x < y {
-			return -1
-		}
-		if x > y {
-			return 1
-		}
-		return 0
+		return cmp.Or(cmp.Compare(order(x), order(y)), cmp.Compare(x, y))
 	})
 	return out
 }

@@ -22,6 +22,7 @@ import (
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/engine"
 	"latere.ai/x/limen/engine/store"
+	"latere.ai/x/limen/engine/store/file"
 	"latere.ai/x/limen/importer/topos"
 )
 
@@ -137,11 +138,12 @@ func replay(args []string, stdin io.Reader, out, errOut *errwriter.Writer, geten
 
 	st := store.Store(store.NewMemory())
 	if o.store != "" {
-		var err error
-		if st, err = openStore(o.store); err != nil {
+		f, err := file.Open(o.store)
+		if err != nil {
 			errOut.Printf("limen replay: %v\n", err)
 			return exitFail
 		}
+		st = f
 	}
 	e := engine.New(engine.Options{Store: st, Model: model})
 	defer func() {
