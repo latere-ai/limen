@@ -21,9 +21,6 @@ package stub
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -37,6 +34,7 @@ import (
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/engine/featurize"
 	"latere.ai/x/limen/estimate"
+	"latere.ai/x/limen/internal/keep"
 )
 
 // Source is the source of the stub's predictions.
@@ -114,11 +112,11 @@ func New(o Options) *Service {
 		profiles: map[limen.Scope]limen.Profile{},
 		weeks:    map[weekKey][]byte{},
 
-		minWeight:   settingOf(o.MinWeight, limen.MinWeight),
-		minSessions: settingOf(o.MinSessions, limen.MinSessions),
+		minWeight:   keep.SettingOf(o.MinWeight, limen.MinWeight),
+		minSessions: keep.SettingOf(o.MinSessions, limen.MinSessions),
 		policy: estimate.Policy{
-			Floor:   settingOf(o.AnswerFloor, limen.AnswerFloor),
-			Fatigue: settingOf(o.AnswerFatigue, limen.AnswerFatigue),
+			Floor:   keep.SettingOf(o.AnswerFloor, limen.AnswerFloor),
+			Fatigue: keep.SettingOf(o.AnswerFatigue, limen.AnswerFatigue),
 		},
 	}
 	if s.predict == nil {
@@ -128,31 +126,6 @@ func New(o Options) *Service {
 		s.clock = time.Now
 	}
 	return s
-}
-
-// digestJSON writes an action the way its digest is taken. Digests are kept
-// with the ledger and compared on later requests, so the bytes stay fixed:
-// map keys in order, nil slices and maps as null, and <, > and & escaped.
-var digestJSON = json.JoinOptions(
-	json.Deterministic(true),
-	json.FormatNilSliceAsNull(true),
-	json.FormatNilMapAsNull(true),
-	jsontext.EscapeForHTML(true),
-	jsontext.EscapeForJS(true),
-	jsontext.AllowInvalidUTF8(true),
-)
-
-// digest names an action by every field but its input: the input is read
-// at prediction time and never kept, so it cannot tell two actions apart
-// afterwards.
-func digest(a limen.Action) (string, error) {
-	a.Input = nil
-	b, err := json.Marshal(a, digestJSON)
-	if err != nil {
-		return "", fmt.Errorf("stub: digest of action %s: %w", a.ActionID, err)
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func conflict(k limen.Key) error {
@@ -174,7 +147,7 @@ func (s *Service) Predict(ctx context.Context, a limen.Action) (limen.Prediction
 }
 
 func (s *Service) predictLocked(a limen.Action, at time.Time) (limen.Prediction, error) {
-	d, err := digest(a)
+	d, err := keep.Digest(a)
 	if err != nil {
 		return limen.Prediction{}, err
 	}
@@ -244,13 +217,13 @@ func (s *Service) recordLocked(d limen.Decision, at time.Time) error {
 		return &limen.Error{Code: limen.CodeInvalidDecision, Fields: []string{"action"},
 			Detail: "action is required when Limen holds no prediction for the action"}
 	case e == nil:
-		dg, err := digest(*d.Action)
+		dg, err := keep.Digest(*d.Action)
 		if err != nil {
 			return err
 		}
 		e = s.newEntry(*d.Action, dg, at)
 	case d.Action != nil:
-		dg, err := digest(*d.Action)
+		dg, err := keep.Digest(*d.Action)
 		if err != nil {
 			return err
 		}
@@ -507,8 +480,8 @@ func (s *Service) Replay(ctx context.Context, records iter.Seq2[limen.ReplayReco
 	target := s
 	if !o.Keep {
 		s.mu.Lock()
-		target = New(Options{Predict: s.predict, Clock: s.clock, MinWeight: optionOf(s.minWeight), MinSessions: optionOf(s.minSessions),
-			AnswerFloor: optionOf(s.policy.Floor), AnswerFatigue: optionOf(s.policy.Fatigue)})
+		target = New(Options{Predict: s.predict, Clock: s.clock, MinWeight: keep.OptionOf(s.minWeight), MinSessions: keep.OptionOf(s.minSessions),
+			AnswerFloor: keep.OptionOf(s.policy.Floor), AnswerFatigue: keep.OptionOf(s.policy.Fatigue)})
 		maps.Copy(target.profiles, s.profiles)
 		s.mu.Unlock()
 	}

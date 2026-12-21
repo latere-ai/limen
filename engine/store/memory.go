@@ -5,20 +5,13 @@ package store
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
 	"sync"
 	"time"
 
 	"latere.ai/x/limen"
-)
-
-// storedJSON writes what the store keeps: map keys in order, so the same
-// value is the same bytes, and invalid UTF-8 in a string replaced.
-var storedJSON = json.JoinOptions(
-	json.Deterministic(true),
-	jsontext.AllowInvalidUTF8(true),
+	"latere.ai/x/limen/internal/keep"
 )
 
 type subjectKey struct{ org, subject string }
@@ -78,7 +71,7 @@ func (m *Memory) Put(ctx context.Context, c Case) error {
 		return err
 	}
 	c.Action.Input = nil
-	b, err := json.Marshal(c, storedJSON)
+	b, err := json.Marshal(c, keep.JSON)
 	if err != nil {
 		return err
 	}
@@ -215,7 +208,7 @@ func (m *Memory) PutWeekReport(ctx context.Context, org string, w limen.WeekRepo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	b, err := json.Marshal(w, storedJSON)
+	b, err := json.Marshal(w, keep.JSON)
 	if err != nil {
 		return err
 	}

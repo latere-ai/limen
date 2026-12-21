@@ -14,6 +14,7 @@ import (
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/engine/store"
 	"latere.ai/x/limen/estimate"
+	"latere.ai/x/limen/internal/keep"
 )
 
 // The replay comparison of two model versions (spec 011, criterion 21):
@@ -305,8 +306,8 @@ func (e *Engine) compare(ctx context.Context, steps []step, o CompareOptions) (C
 			return Comparison{}, err
 		}
 		scratch[i] = build(Options{Store: mem, Model: m, Inline: cmp.Or(o.Refit, 1), MaxLabels: e.opts.MaxLabels,
-			MinWeight: optionOf(e.minWeight), MinSessions: optionOf(e.minSessions),
-			AnswerFloor: optionOf(e.policy.Floor), AnswerFatigue: optionOf(e.policy.Fatigue),
+			MinWeight: keep.OptionOf(e.minWeight), MinSessions: keep.OptionOf(e.minSessions),
+			AnswerFloor: keep.OptionOf(e.policy.Floor), AnswerFatigue: keep.OptionOf(e.policy.Fatigue),
 			MaxSubjects: -1})
 	}
 
@@ -436,7 +437,7 @@ func (e *Engine) predictStep(ctx context.Context, s step) (limen.Prediction, str
 		}
 		c := *s.stored
 		c.T = t
-		if c.Digest, err = digest(c.Action); err != nil {
+		if c.Digest, err = keep.Digest(c.Action); err != nil {
 			return limen.Prediction{}, "", err
 		}
 		if err := e.st.Put(ctx, c); err != nil {

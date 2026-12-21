@@ -26,11 +26,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/gob"
-	"encoding/hex"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"iter"
@@ -46,6 +42,7 @@ import (
 	"latere.ai/x/limen/engine/kernel"
 	"latere.ai/x/limen/engine/store"
 	"latere.ai/x/limen/estimate"
+	"latere.ai/x/limen/internal/keep"
 )
 
 // MaxSubjectsPerOrg is the most people one organization may have in an
@@ -178,11 +175,11 @@ func build(o Options) *Engine {
 		models:  newCache(cmp.Or(o.CacheBytes, 1<<30)),
 		stop:    make(chan struct{}),
 
-		minWeight:   settingOf(o.MinWeight, limen.MinWeight),
-		minSessions: settingOf(o.MinSessions, limen.MinSessions),
+		minWeight:   keep.SettingOf(o.MinWeight, limen.MinWeight),
+		minSessions: keep.SettingOf(o.MinSessions, limen.MinSessions),
 		policy: estimate.Policy{
-			Floor:   settingOf(o.AnswerFloor, limen.AnswerFloor),
-			Fatigue: settingOf(o.AnswerFatigue, limen.AnswerFatigue),
+			Floor:   keep.SettingOf(o.AnswerFloor, limen.AnswerFloor),
+			Fatigue: keep.SettingOf(o.AnswerFatigue, limen.AnswerFatigue),
 		},
 	}
 	if e.st == nil {
@@ -276,31 +273,6 @@ func (e *Engine) lock(org, subject string) func() {
 	return lockIn(e, e.locks, subjectKey{org, subject})
 }
 
-// digestJSON writes an action the way its digest is taken. Digests are kept
-// with the ledger and compared on later requests, so the bytes stay fixed:
-// map keys in order, nil slices and maps as null, and <, > and & escaped.
-var digestJSON = json.JoinOptions(
-	json.Deterministic(true),
-	json.FormatNilSliceAsNull(true),
-	json.FormatNilMapAsNull(true),
-	jsontext.EscapeForHTML(true),
-	jsontext.EscapeForJS(true),
-	jsontext.AllowInvalidUTF8(true),
-)
-
-// digest names an action by every field but its input: the input is read
-// at prediction time and never kept, so it cannot tell two actions apart
-// later.
-func digest(a limen.Action) (string, error) {
-	a.Input = nil
-	b, err := json.Marshal(a, digestJSON)
-	if err != nil {
-		return "", fmt.Errorf("engine: digest of action %s: %w", a.ActionID, err)
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func conflict(k limen.Key) error {
 	return &limen.Error{Code: limen.CodeActionConflict, Fields: []string{"action_id"},
 		Detail: fmt.Sprintf("action %s for %s in %s was first recorded as a different action", k.ActionID, k.Subject, k.Org)}
@@ -333,7 +305,7 @@ func (e *Engine) predictAt(ctx context.Context, a limen.Action, at time.Time) (_
 	if err := a.Validate(); err != nil {
 		return limen.Prediction{}, err
 	}
-	dg, err := digest(a)
+	dg, err := keep.Digest(a)
 	if err != nil {
 		return limen.Prediction{}, err
 	}
@@ -480,7 +452,7 @@ func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time, l
 		return &limen.Error{Code: limen.CodeInvalidDecision, Fields: []string{"action"},
 			Detail: fmt.Sprintf("action %s for %s in %s has no prediction, so the decision must carry the action", d.ActionID, d.Subject, d.Org)}
 	case !ok:
-		dg, err := digest(*d.Action)
+		dg, err := keep.Digest(*d.Action)
 		if err != nil {
 			return err
 		}
@@ -509,7 +481,7 @@ func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time, l
 			return err
 		}
 	case d.Action != nil:
-		dg, err := digest(*d.Action)
+		dg, err := keep.Digest(*d.Action)
 		if err != nil {
 			return err
 		}
@@ -813,8 +785,8 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 	// Inline, so the scratch engine runs no fitter and needs no Close. It
 	// holds allows to this engine's cover rule and weights.
 	scratch := build(Options{Store: mem, Model: e.ver.model, Inline: 8, MaxLabels: e.opts.MaxLabels,
-		MinWeight: optionOf(e.minWeight), MinSessions: optionOf(e.minSessions),
-		AnswerFloor: optionOf(e.policy.Floor), AnswerFatigue: optionOf(e.policy.Fatigue),
+		MinWeight: keep.OptionOf(e.minWeight), MinSessions: keep.OptionOf(e.minSessions),
+		AnswerFloor: keep.OptionOf(e.policy.Floor), AnswerFatigue: keep.OptionOf(e.policy.Fatigue),
 		MaxSubjects: -1})
 
 	report := limen.ReplayReport{Records: len(recs), Would: map[limen.Verdict]int{}, Kept: o.Keep}

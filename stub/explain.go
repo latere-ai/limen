@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"time"
 
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/estimate"
@@ -87,27 +86,6 @@ func reasonOf(approve float64, th limen.Thresholds, j estimate.Judged, label str
 		return estimate.AskReason(j.Kind, label, j.Cover)
 	}
 	return fmt.Sprintf("approval %.2f against the ask band %.2f to %.2f", approve, th.BlockBelow, th.AllowAbove)
-}
-
-// settingOf is the setting an option sets: zero is the contract's value
-// def, and a negative value turns the setting off.
-func settingOf[T int | time.Duration](option, def T) T {
-	switch {
-	case option == 0:
-		return def
-	case option < 0:
-		return 0
-	}
-	return option
-}
-
-// optionOf is the option that sets n: a setting that is off is a negative
-// option.
-func optionOf[T int | time.Duration](n T) T {
-	if n == 0 {
-		return -1
-	}
-	return n
 }
 
 func probit(p float64) float64 { return math.Sqrt2 * math.Erfinv(2*p-1) }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Latere AI
 // SPDX-License-Identifier: Apache-2.0
 
-package engine
+package keep
 
 import (
 	"encoding/json/jsontext"
@@ -31,9 +31,8 @@ func TestDigestBytes(t *testing.T) {
 	}
 }
 
-// The digest of an action with every field set is these bytes, in the engine
-// and in the stub alike: it is stored with the case and compared for as long
-// as the case lives.
+// The digest of an action with every field set is these bytes: it is stored
+// with the case and compared for as long as the case lives.
 func TestDigestOfEveryField(t *testing.T) {
 	a := limen.Action{
 		Org:         "o",
@@ -59,12 +58,23 @@ func TestDigestOfEveryField(t *testing.T) {
 		{"every field", a, "6c435e68cce23253137d23bb591cc6cc32701817476badfffd6b1489172dfcd1"},
 		{"no field", limen.Action{}, "09153113c4816f24634d2266bbdd150823418da943a57e12b07877e014be456d"},
 	} {
-		got, err := digest(c.a)
+		got, err := Digest(c.a)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got != c.want {
 			t.Errorf("%s: digest %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// An option of zero is the contract's value and a negative one is off, and
+// OptionOf gives back an option that sets the same.
+func TestSettings(t *testing.T) {
+	for option, want := range map[int]int{0: 3, -1: 0, -7: 0, 1: 1, 9: 9} {
+		n := SettingOf(option, 3)
+		if n != want || SettingOf(OptionOf(n), 3) != n {
+			t.Errorf("option %d sets %d, want %d, and its option sets %d", option, n, want, SettingOf(OptionOf(n), 3))
 		}
 	}
 }

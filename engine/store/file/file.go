@@ -70,13 +70,7 @@ import (
 
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/engine/store"
-)
-
-// storedJSON writes what the store keeps: map keys in order, so the same
-// value is the same bytes, and invalid UTF-8 in a string replaced.
-var storedJSON = json.JoinOptions(
-	json.Deterministic(true),
-	jsontext.AllowInvalidUTF8(true),
+	"latere.ai/x/limen/internal/keep"
 )
 
 // ErrLocked is returned by Open when another owner holds the directory.
@@ -296,7 +290,7 @@ func (s *Store) ensureDir(sub *subject, org, name string) error {
 	if err := os.MkdirAll(sub.dir, 0o700); err != nil {
 		return fmt.Errorf("file store: create %s: %w", sub.dir, err)
 	}
-	meta, err := json.Marshal(map[string]string{"org": org, "subject": name}, storedJSON)
+	meta, err := json.Marshal(map[string]string{"org": org, "subject": name}, keep.JSON)
 	if err != nil {
 		return err
 	}
@@ -341,7 +335,7 @@ func (s *Store) Put(ctx context.Context, c store.Case) error {
 		return err
 	}
 	c.Action.Input = nil
-	b, err := json.Marshal(c, storedJSON)
+	b, err := json.Marshal(c, keep.JSON)
 	if err != nil {
 		return fmt.Errorf("file store: encode case %s: %w", k.ActionID, err)
 	}
@@ -571,7 +565,7 @@ func (s *Store) writeProfiles(org string, ps map[limen.Scope]limen.Profile) erro
 	slices.SortFunc(list, func(a, b limen.Profile) int {
 		return strings.Compare(a.Kind+"\x00"+a.Agent+"\x00"+a.Subject, b.Kind+"\x00"+b.Agent+"\x00"+b.Subject)
 	})
-	data, err := json.Marshal(list, storedJSON, jsontext.WithIndent("  "))
+	data, err := json.Marshal(list, keep.JSON, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
@@ -771,7 +765,7 @@ func (s *Store) PutWeekReport(ctx context.Context, org string, w limen.WeekRepor
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	data, err := json.Marshal(w, storedJSON, jsontext.WithIndent("  "))
+	data, err := json.Marshal(w, keep.JSON, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}

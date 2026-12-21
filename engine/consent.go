@@ -4,34 +4,11 @@
 package engine
 
 import (
-	"time"
-
 	"latere.ai/x/limen"
 	"latere.ai/x/limen/engine/featurize"
 	"latere.ai/x/limen/engine/store"
 	"latere.ai/x/limen/estimate"
 )
-
-// settingOf is the setting an option sets: zero is the contract's value
-// def, and a negative value turns the setting off.
-func settingOf[T int | time.Duration](option, def T) T {
-	switch {
-	case option == 0:
-		return def
-	case option < 0:
-		return 0
-	}
-	return option
-}
-
-// optionOf is the option that sets n, the inverse of settingOf: a setting
-// that is off is a negative option.
-func optionOf[T int | time.Duration](n T) T {
-	if n == 0 {
-		return -1
-	}
-	return n
-}
 
 // reach is the case's scope and families: those it keeps, or for a case
 // from before labels/2 the ones its records give (spec 011, migration).
