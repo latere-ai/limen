@@ -350,6 +350,41 @@ func TestCasesPaging(t *testing.T) {
 	}
 }
 
+// A kept replay reads a person's history a fixed number of times, however
+// many records it keeps, and still reads each record against the ones before
+// it: the second approved action on one target is a repeat.
+func TestReplayReadsTheHistoryOnce(t *testing.T) {
+	reads := func(n int) int {
+		f := newFaulty("", 0)
+		e := engine.New(engine.Options{Store: f, Inline: 1})
+		defer func() { _ = e.Close() }()
+		var rs []limen.ReplayRecord
+		for i := range n {
+			a := bash(fmt.Sprintf("person-%d", i%2), fmt.Sprintf("r-%d", i), "ls")
+			a.Target = &limen.Target{Kind: "repo", ID: "x"}
+			rs = append(rs, limen.ReplayRecord{At: time.Date(2026, 9, 1, 0, i, 0, 0, time.UTC), Action: a,
+				Verdict: limen.Ask, ReviewProbability: 1, Source: "manual", Approve: new(true)})
+		}
+		if _, err := e.Replay(ctx, recs(rs), limen.ReplayOptions{Keep: true}); err != nil {
+			t.Fatal(err)
+		}
+		calls := f.called("Cases")
+		cs, err := f.Memory.Cases(ctx, "o", "person-0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, c := range cs {
+			if want := map[bool]string{true: limen.ContactFirst, false: limen.ContactRepeat}[i == 0]; c.Scope.Contact != want {
+				t.Errorf("case %d of %d has contact %q, want %q", i, len(cs), c.Scope.Contact, want)
+			}
+		}
+		return calls
+	}
+	if few, many := reads(6), reads(40); few != many {
+		t.Errorf("a kept replay of 6 records reads the history %d times, and one of 40 records %d times", few, many)
+	}
+}
+
 // Profiles are copied into a replay's scratch engine, so its suggestions
 // use the organization's costs.
 func TestReplayUsesProfiles(t *testing.T) {

@@ -342,9 +342,9 @@ func (e *Engine) compare(ctx context.Context, steps []step, o CompareOptions) (C
 			case 0:
 				preds[ev.step][i], labels[ev.step], err = x.predictStep(ctx, s)
 			case 1:
-				err = x.recordAt(ctx, *s.decision, s.decidedAt)
+				err = x.recordAt(ctx, *s.decision, s.decidedAt, nil)
 			default:
-				err = x.answerAt(ctx, s.answers[ev.ans], s.answerAt[ev.ans])
+				err = x.answerAt(ctx, s.answers[ev.ans], s.answerAt[ev.ans], nil)
 			}
 			if err != nil {
 				return Comparison{}, fmt.Errorf("engine: comparison under %s, action %s of %s in %s: %w",

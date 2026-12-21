@@ -454,10 +454,13 @@ func rounded(x float64, d int) float64 {
 
 // Record implements [limen.Ledger].
 func (e *Engine) Record(ctx context.Context, d limen.Decision) error {
-	return e.recordAt(ctx, d, e.clock())
+	return e.recordAt(ctx, d, e.clock(), nil)
 }
 
-func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time) (rerr error) {
+// recordAt records a decision made at a time. A caller that records many
+// gives the subject's ledger, which recordAt reads in place of the store and
+// keeps in step; nil reads the store.
+func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time, l *ledger) (rerr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -493,6 +496,8 @@ func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time) (
 		var approved []*limen.Target
 		if m := e.models.get(subjectKey{d.Org, d.Subject}); m != nil {
 			approved = m.ledger.approved()
+		} else if l != nil {
+			approved = l.approved()
 		} else {
 			cases, err := e.st.Cases(ctx, d.Org, d.Subject)
 			if err != nil {
@@ -521,16 +526,21 @@ func (e *Engine) recordAt(ctx context.Context, d limen.Decision, at time.Time) (
 	if m := e.models.get(subjectKey{d.Org, d.Subject}); m != nil {
 		m.ledger.put(c)
 	}
+	if l != nil {
+		l.put(c)
+	}
 	return nil
 }
 
 // Answer implements [limen.Ledger]. The first answer to an action its
 // decision showed a person is the review; every other answer trains only.
 func (e *Engine) Answer(ctx context.Context, a limen.Answer) error {
-	return e.answerAt(ctx, a, e.clock())
+	return e.answerAt(ctx, a, e.clock(), nil)
 }
 
-func (e *Engine) answerAt(ctx context.Context, a limen.Answer, at time.Time) error {
+// answerAt records an answer given at a time, and keeps l, the subject's
+// ledger if the caller has one, in step.
+func (e *Engine) answerAt(ctx context.Context, a limen.Answer, at time.Time, l *ledger) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -558,6 +568,9 @@ func (e *Engine) answerAt(ctx context.Context, a limen.Answer, at time.Time) err
 		if m = e.models.get(k); m != nil {
 			m.answers.Add(1)
 			m.ledger.put(c)
+		}
+		if l != nil {
+			l.put(c)
 		}
 	}
 	unlock()
@@ -815,13 +828,13 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 			return limen.ReplayReport{}, err
 		}
 		report.Would[p.Verdict]++
-		if err := scratch.recordAt(ctx, decisionOf(r, false), r.At); err != nil {
+		if err := scratch.recordAt(ctx, decisionOf(r, false), r.At, nil); err != nil {
 			return limen.ReplayReport{}, err
 		}
 		row := estimate.Row{Verdict: p.Verdict, Review: r.ReviewProbability, Shown: r.Verdict.Shown()}
 		if r.Approve != nil {
 			report.Answered++
-			if err := scratch.answerAt(ctx, answerOf(r), answeredAt(r)); err != nil {
+			if err := scratch.answerAt(ctx, answerOf(r), answeredAt(r), nil); err != nil {
 				return limen.ReplayReport{}, err
 			}
 			row.Reviewed, row.Approve = row.Shown, *r.Approve
@@ -843,17 +856,27 @@ func (e *Engine) Replay(ctx context.Context, records iter.Seq2[limen.ReplayRecor
 	if err := e.replayFits(ctx, recs); err != nil {
 		return limen.ReplayReport{}, err
 	}
-	touched := map[subjectKey]bool{}
+	touched := map[subjectKey]*ledger{}
 	for _, r := range recs {
-		if err := e.recordAt(ctx, decisionOf(r, true), r.At); err != nil {
+		k := subjectKey{r.Action.Org, r.Action.Subject}
+		if touched[k] == nil {
+			cases, err := e.st.Cases(ctx, k.org, k.subject)
+			if err != nil {
+				return limen.ReplayReport{}, err
+			}
+			touched[k] = newLedger(cases)
+		}
+	}
+	for _, r := range recs {
+		l := touched[subjectKey{r.Action.Org, r.Action.Subject}]
+		if err := e.recordAt(ctx, decisionOf(r, true), r.At, l); err != nil {
 			return limen.ReplayReport{}, err
 		}
 		if r.Approve != nil {
-			if err := e.answerAt(ctx, answerOf(r), answeredAt(r)); err != nil {
+			if err := e.answerAt(ctx, answerOf(r), answeredAt(r), l); err != nil {
 				return limen.ReplayReport{}, err
 			}
 		}
-		touched[subjectKey{r.Action.Org, r.Action.Subject}] = true
 	}
 	// Fit what the replay taught now, rather than after the debounce, for
 	// every subject it touched, cached or not.

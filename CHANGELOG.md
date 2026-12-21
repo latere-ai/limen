@@ -32,6 +32,9 @@ the commit log.
   its log.
 - **A replay with `keep` counts each new person one time.** Before, it counted
   each record, so a long history of one person got `quota_exceeded`.
+- **A replay with `keep` is faster for a person with a long history.** It reads
+  the history of each person from the ledger one time, not one time for each
+  record.
 
 ## v0.10.2 - 2026-12-11
 
