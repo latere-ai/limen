@@ -11,6 +11,8 @@ the commit log.
 
 ## Unreleased
 
+## v0.10.3 - 2026-12-22
+
 ### Fixed
 
 - **The shell reading covers each command that a command line runs.** The
