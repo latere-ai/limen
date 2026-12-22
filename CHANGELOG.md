@@ -11,6 +11,14 @@ the commit log.
 
 ## Unreleased
 
+### Fixed
+
+- **A command that writes its output to a file does not read as a command
+  that changes nothing.** Its scope says that it makes a change that you can
+  undo. Approvals of commands that only read, for example `cat` or `echo`, do
+  not cover it, so Limen can ask about it until you approve it a few times. A
+  redirection to `/dev/null` changes no file and does not ask more.
+
 ## v0.10.3 - 2026-12-22
 
 ### Fixed

@@ -6,7 +6,7 @@ depends_on: [002-contract.md, 004-engine.md, 006-conformance.md, 008-ledger-and-
 affects: [action.go, answer.go, prediction.go, profile.go, explanation.go, reliability.go, replay.go, reach.go, estimate/, engine/, engine/featurize/, engine/gp/, engine/store/, stub/, conformance/, server/, client/, api/openapi.yaml, importer/topos/, cmd/limend/, docs/]
 effort: large
 created: 2026-11-02
-updated: 2026-11-03
+updated: 2026-12-22
 author: changkun
 ---
 
@@ -246,9 +246,10 @@ each dimension, as with the classes of `features/1`.
 | class `infra` with a destructive pattern | `irreversible` | `remote` |
 | other class `infra` | `unknown` | `remote` `unknown` |
 | a segment that no table names | `unknown` | each boundary `unknown` |
+| a segment of any row that redirects its output to a file | `reversible` if the row gives `none`, and the row in other cases | the row |
 
 A boundary that a named row of the table leaves blank is `no` for that
-segment. Only the last row, a segment that no table names, makes each
+segment. Only a segment that no table names makes each
 boundary `unknown`. The outside-workspace rule of `features/1` sets
 `crosses.machine` to `yes`. If no segment sets it and no segment is
 unknown, it is `no`. Limen reads `crosses.organization` from no row: a
@@ -263,6 +264,13 @@ choice open:
 - `git checkout` is in the first row only with the argument `--`.
 - `wget` with `--post-data`, `--post-file` or `--method` is a `wget` that
   sends data.
+- A redirection of output to a file (`>`, `>>`, `>|`, `&>`, `2>`) changes
+  that file, also when the redirection stands alone or after a loop or a
+  group. An operator in quotes that has text after it counts as a
+  redirection. A redirection to `/dev/null`, `/dev/stdout`, `/dev/stderr`,
+  or a file descriptor (`2>&1`) changes no file. The rule applies to the
+  greatest value of the chain, and `unknown` stays `unknown`: a write to a
+  file next to a segment that no table names is not `irreversible`.
 - A segment of class `network` with no row of its own, such as `http`,
   has `undo` `unknown`, `crosses.remote` `yes` and `crosses.network`
   `unknown`.
@@ -1086,7 +1094,7 @@ installation, with the record of its deployment, waits for the owner.
 
 | # | Proof |
 |---|---|
-| 1 | `TestShellTable`, `TestShellChain` (`engine/featurize`) |
+| 1 | `TestShellTable`, `TestShellChain`, `TestShellRedirectionChangesAFile` (`engine/featurize`) |
 | 2 | `TestRefspecClass` (`engine/featurize`), `TestStoredScopeHoldsNoInput` (`engine`) |
 | 3 | `TestClaims`, `TestHolds` (`engine/featurize`) |
 | 4 | `FuzzScopeFields` (`engine/featurize`), `TestBoundJSON`, `TestActionWithClaimsIsValid` (root), conformance `ScopeOfAnAction` |

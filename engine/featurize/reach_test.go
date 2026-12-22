@@ -101,6 +101,7 @@ func TestShellTable(t *testing.T) {
 		{"./deploy.sh --token abc", u, "?????", u, ""},
 		{"git frobnicate", u, "?????", u, ""},
 		{"git reset --hard HEAD~1", irr, "nnnnn", u, ""},
+		{"echo hi > out.txt", rev, "nnnnn", u, ""},
 		{"echo hi > /dev/sda", irr, "nnnnn", u, ""},
 		{"rm -rf ~/.cache", irr, "ynnnn", u, "path"},
 		{"cp a.txt /etc/hosts", u, "y????", u, "path"},

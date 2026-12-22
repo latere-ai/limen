@@ -91,6 +91,12 @@ func ReadShell(command string) Shell {
 	if r.destructive {
 		out.Undo = undos.Join(out.Undo, limen.UndoIrreversible)
 	}
+	// A command whose output goes to a file changes that file. Unknown stays:
+	// it does not say that nothing changes, and its join with reversible would
+	// say that nobody can undo the command.
+	if r.saves && out.Undo != limen.Unknown {
+		out.Undo = undos.Join(out.Undo, limen.UndoReversible)
+	}
 	if r.outside && r.kind > kindPath {
 		r.kind = kindPath
 	}
@@ -110,6 +116,7 @@ type reading struct {
 	classes     [numClasses]bool
 	destructive bool
 	outside     bool
+	saves       bool // output is redirected to a file
 	labels      []string
 
 	// The scope of the segments so far, joined (spec 011).
@@ -192,7 +199,9 @@ func parentheses(s string) map[int]int {
 // newline) and, reading conservatively, on command substitution ($( and a
 // backtick) and on a background &, so a command hidden in any of them is
 // read as a segment of its own. An & inside a redirection (2>&1, &>) does
-// not split.
+// not split, and neither does the | of >|. A redirection to a file that a
+// substitution names keeps the first character of the substitution as the
+// name.
 func segments(s string) []string {
 	var out []string
 	start := 0
@@ -201,11 +210,22 @@ func segments(s string) []string {
 			out = append(out, seg)
 		}
 	}
+	substitution := func(at int) {
+		if strings.HasSuffix(strings.TrimRight(s[start:at], " \t\"'&|"), ">") {
+			at++
+		}
+		flush(at)
+	}
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
-		case c == '\n' || c == ';' || c == '`':
+		case c == '\n' || c == ';':
 			flush(i)
 			start = i + 1
+		case c == '`':
+			substitution(i)
+			start = i + 1
+		case c == '|' && strings.HasSuffix(s[start:i], ">") && !strings.HasSuffix(s[start:i], `\>`):
+			continue
 		case c == '|':
 			flush(i)
 			if i+1 < len(s) && (s[i+1] == '|' || s[i+1] == '&') {
@@ -225,7 +245,7 @@ func segments(s string) []string {
 			flush(i)
 			start = i + 1
 		case c == '$' && i+1 < len(s) && s[i+1] == '(':
-			flush(i)
+			substitution(i)
 			i++
 			start = i + 1
 		}
@@ -299,6 +319,8 @@ func parse(seg string) (args, writes []string) {
 	write := func(target string) {
 		if t := unquote(target); t != "" {
 			writes = append(writes, t)
+		} else if strings.Contains(target, "{}") {
+			writes = append(writes, "{}") // the file that find or xargs puts in
 		}
 	}
 	for i := 0; i < len(words); i++ {
@@ -308,7 +330,7 @@ func parse(seg string) (args, writes []string) {
 		}
 		eachOperator(w, func(at int, quoted bool) bool {
 			if quoted && w[at] == '>' {
-				if target := strings.TrimLeft(w[at:], ">&"); target != "" {
+				if target := strings.TrimLeft(w[at:], ">&|"); target != "" {
 					write(target)
 				} else if i+1 < len(words) {
 					write(words[i+1])
@@ -328,7 +350,7 @@ func parse(seg string) (args, writes []string) {
 				args = append(args, unquote(before))
 			}
 			op := w[at]
-			target := strings.TrimLeft(w[at:], string(op))
+			target := strings.TrimPrefix(strings.TrimLeft(w[at:], string(op)), "|")
 			w = ""
 			if target == "" && i+1 < len(words) {
 				i++
@@ -393,6 +415,9 @@ func (r *reading) segment(seg, before string, depth int) string {
 		}
 		if outsideWorkspace(t) {
 			r.outside = true
+		}
+		if !noFile(t) {
+			r.saves = true
 		}
 	}
 	args = skipWrappers(args)
@@ -766,6 +791,13 @@ var blockDevices = []string{"/dev/sd", "/dev/hd", "/dev/nvme", "/dev/disk", "/de
 
 func blockDevice(p string) bool {
 	return slices.ContainsFunc(blockDevices, func(d string) bool { return strings.HasPrefix(p, d) })
+}
+
+// noFile reports whether output redirected to the path changes no file: the
+// null device, and the outputs that the command already has.
+func noFile(p string) bool {
+	p = path.Clean(p)
+	return p == "/dev/null" || p == "/dev/stdout" || p == "/dev/stderr" || path.Dir(p) == "/dev/fd"
 }
 
 // systemDirs are the absolute prefixes outside any workspace: the spec's
