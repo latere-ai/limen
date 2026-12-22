@@ -759,31 +759,45 @@ func TestMetaBytes(t *testing.T) {
 	}
 }
 
-// A profile saved with the costs Strict had until 2026-11-03 (50, 4, 1)
-// reads as the Strict of now (20, 4, 1) with its thresholds, in every
-// scope, and the file is rewritten; a profile with any other costs is
-// left alone, and a second open changes nothing.
+// withThresholds is p with the thresholds of its costs, as the service saves
+// it.
+func withThresholds(t *testing.T, p limen.Profile) limen.Profile {
+	t.Helper()
+	th, err := p.Costs.Thresholds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Thresholds = th
+	return p
+}
+
+// A profile in a file from before the strict_migrated mark with the costs
+// Strict had until 2026-11-03 (50, 4, 1) reads as the Strict of now (20, 4,
+// 1) with its thresholds, in every scope, and the file is rewritten; a
+// profile with any other costs is left alone, and a second open changes
+// nothing. The migration runs once: the same costs saved after it stay.
 func TestOldStrictProfilesMigrate(t *testing.T) {
 	dir := t.TempDir()
-	s := open(t, dir)
 	old := limen.Costs{FalseAllow: 50, FalseBlock: 4, Ask: 1}
-	save := func(p limen.Profile) {
-		t.Helper()
-		th, err := p.Costs.Thresholds()
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.Thresholds = th
-		if err := s.PutProfile(ctx, p); err != nil {
-			t.Fatal(err)
-		}
+	list := []limen.Profile{
+		{Org: "o", Costs: old, AuditRate: 0.2, Consent: limen.Consent{MinWeight: 4}},
+		{Org: "o", Kind: "tool", Costs: old, AuditRate: 0.05},
+		{Org: "o", Subject: "s", Costs: old, AuditRate: 0.05},
+		{Org: "o", Agent: "a", Costs: limen.Costs{FalseAllow: 50, FalseBlock: 5, Ask: 1}, AuditRate: 0.05},
+		{Org: "o", Kind: "x", Agent: "a", Costs: limen.Costs{FalseAllow: 100, FalseBlock: 8, Ask: 2}, AuditRate: 0.05},
 	}
-	save(limen.Profile{Org: "o", Costs: old, AuditRate: 0.2, Consent: limen.Consent{MinWeight: 4}})
-	save(limen.Profile{Org: "o", Kind: "tool", Costs: old, AuditRate: 0.05})
-	save(limen.Profile{Org: "o", Subject: "s", Costs: old, AuditRate: 0.05})
-	save(limen.Profile{Org: "o", Agent: "a", Costs: limen.Costs{FalseAllow: 50, FalseBlock: 5, Ask: 1}, AuditRate: 0.05})
-	save(limen.Profile{Org: "o", Kind: "x", Agent: "a", Costs: limen.Costs{FalseAllow: 100, FalseBlock: 8, Ask: 2}, AuditRate: 0.05})
-	if err := s.Close(); err != nil {
+	for i, p := range list {
+		list[i] = withThresholds(t, p)
+	}
+	// The file as the versions without the mark wrote it.
+	b, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "profiles"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "profiles", "o.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	want := limen.Thresholds{AllowAbove: 0.95, BlockBelow: 0.25}
@@ -824,5 +838,65 @@ func TestOldStrictProfilesMigrate(t *testing.T) {
 	second, err := os.ReadFile(filepath.Join(dir, "profiles", "o.json"))
 	if err != nil || !bytes.Equal(first, second) {
 		t.Errorf("a second open changed the file: %v", err)
+	}
+	again := withThresholds(t, limen.Profile{Org: "o", Kind: "tool", Costs: old, AuditRate: 0.05})
+	s := open(t, dir)
+	if err := s.PutProfile(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok, err := open(t, dir).Profile(ctx, again.Scope); err != nil || !ok || p != again {
+		t.Errorf("costs saved after the migration: %+v, %v, %v; want %+v", p, ok, err, again)
+	}
+}
+
+// A profile reads after a restart as it was saved, whatever its costs, and
+// after a write of another profile of its organization. Its file also reads
+// as the plain list of profiles that an earlier version expects.
+func TestSavedProfilesSurviveAReopen(t *testing.T) {
+	dir := t.TempDir()
+	saved := []limen.Profile{
+		withThresholds(t, limen.Profile{Org: "o", Costs: limen.Costs{FalseAllow: 50, FalseBlock: 4, Ask: 1}, AuditRate: 0.2, Consent: limen.Consent{MinWeight: 4}}),
+		withThresholds(t, limen.Profile{Org: "o", Kind: "tool", Costs: limen.Costs{FalseAllow: 20, FalseBlock: 4, Ask: 1}, AuditRate: 0.05}),
+		withThresholds(t, limen.Profile{Org: "o", Subject: "s", Costs: limen.Costs{FalseAllow: 50, FalseBlock: 4, Ask: 1}, AuditRate: 0.05}),
+	}
+	other := withThresholds(t, limen.Profile{Org: "o", Agent: "a", Costs: limen.DefaultCosts, AuditRate: 0.05})
+	s := open(t, dir)
+	for _, p := range append(slices.Clone(saved), other) {
+		if err := s.PutProfile(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = open(t, dir)
+		for _, want := range saved {
+			if p, ok, err := s.Profile(ctx, want.Scope); err != nil || !ok || p != want {
+				t.Errorf("after a reopen: %+v, %v, %v; want %+v", p, ok, err, want)
+			}
+		}
+		if err := s.DeleteProfile(ctx, other.Scope); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "profiles", "o.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain []limen.Profile
+	if err := json.Unmarshal(b, &plain); err != nil {
+		t.Fatalf("the file does not read as a list of profiles: %v", err)
+	}
+	if len(plain) != len(saved) {
+		t.Errorf("the file holds %d profiles, want %d", len(plain), len(saved))
+	}
+	for _, want := range saved {
+		if !slices.Contains(plain, want) {
+			t.Errorf("the file has no %+v:\n%s", want, b)
+		}
 	}
 }

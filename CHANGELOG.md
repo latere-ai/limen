@@ -18,6 +18,12 @@ the commit log.
   undo. Approvals of commands that only read, for example `cat` or `echo`, do
   not cover it, so Limen can ask about it until you approve it a few times. A
   redirection to `/dev/null` changes no file and does not ask more.
+- **A cost profile keeps the costs that you saved.** Before, a profile with
+  the costs 50, 4 and 1 got the costs 20, 4 and 1 at the next start of
+  `limend`, because it looked like the Strict profile from before 2026-11-03.
+  Now `limend` changes only a profile that an earlier version saved, one time.
+  If you saved these costs with an earlier version and want them, save the
+  profile again after the update.
 
 ## v0.10.3 - 2026-12-22
 

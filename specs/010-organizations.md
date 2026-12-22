@@ -6,7 +6,7 @@ depends_on: [002-contract.md, 003-http-api.md, 004-engine.md, 006-conformance.md
 affects: [profile.go, service.go, report.go, authorizer/, estimate/, engine/, engine/store/, stub/, conformance/, client/, server/, api/openapi.yaml, docs/api.md, docs/terms.md, docs/integrating.md, CHANGELOG.md]
 effort: large
 created: 2026-11-02
-updated: 2026-11-03
+updated: 2026-12-22
 author: changkun
 ---
 
@@ -162,6 +162,12 @@ limend v0.8.0, allows of `publish` with the details opened, from two
 sessions, give 0.9490 after 19 and 0.9503 after 20, so the 21st
 `publish` gets an `allow`. A profile saved with the costs 50, 4 and 1
 keeps them: Limen stores costs, not names.
+
+*Amended 2026-12-22:* the file store changes the costs 50, 4 and 1 to 20,
+4 and 1 one time, in a profile file from before this amendment. Each
+profile that the store writes has the mark `strict_migrated`, and the
+store does not change the costs of a profile with the mark. A version that
+does not know the mark reads the file and ignores the mark.
 
 *Amended 2026-11-03:* a cost profile has `consent`, the settings
 `min_weight` and `min_sessions` of the cover rule of [[011-consent]]. The
