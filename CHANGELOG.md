@@ -11,6 +11,8 @@ the commit log.
 
 ## Unreleased
 
+## v0.10.4 - 2026-12-22
+
 ### Fixed
 
 - **A command that writes its output to a file does not read as a command
